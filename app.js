@@ -68,6 +68,7 @@ const ph = p => { const d = String(p || '').replace(/\D/g, '').replace(/^(00966|
 const wa = p => { const d = ph(p).replace(/^0/, ''); return d ? 'https://wa.me/966' + d : ''; };
 const callBtns = p => p ? `<a class="btn s" href="tel:${esc(ph(p))}">📞</a><a class="btn s" href="${esc(wa(p))}" target="_blank" rel="noopener">واتساب</a>` : '';
 const extraPhones = p => (p && Array.isArray(p.phones) ? p.phones : []).filter(x => x && x.phone);
+const phLine = (ic, label, phone) => `<div class="phl"><span class="muted lb">${ic} ${esc(label)}</span><span dir="ltr" class="num">${esc(ph(phone))}</span><span class="sp"></span>${callBtns(phone)}</div>`;
 const extraLines = (p, btns = true) => extraPhones(p).map(x => `<div class="xph"><span class="muted">📱 ${esc(x.label || 'رقم آخر')}:</span> <span dir="ltr">${esc(ph(x.phone))}</span>${btns ? `<a class="btn s" href="tel:${esc(ph(x.phone))}">📞</a><a class="btn s" href="${esc(wa(x.phone))}" target="_blank" rel="noopener">💬</a>` : ''}</div>`).join('');
 const personOf = x => S.people?.find(p => p.id === x.person_id) || S.people?.find(p => p.name === x.name);
 const staffPhone = x => personOf(x)?.phone || x.phone;
@@ -944,11 +945,18 @@ function vOrg() {
   return head;
 }
 const PHONE_LABELS = ['رقم آخر', 'واتساب', 'العمل', 'المنزل', 'الزوجة', 'قريب للطوارئ'];
-const phoneRow = x => `<div class="phrow"><input type="tel" data-xp dir="ltr" placeholder="05xxxxxxxx" value="${esc(x.phone ? ph(x.phone) : '')}">
-  <input type="text" data-xl list="phlabels" placeholder="الوصف" value="${esc(x.label || '')}"><button type="button" class="btn s r" data-act="delphone" title="حذف الرقم">✕</button></div>`;
+const phoneRow = x => { const l = x.label || 'رقم آخر', opts = PHONE_LABELS.includes(l) ? PHONE_LABELS : [l, ...PHONE_LABELS];
+  return `<div class="phrow"><input type="tel" data-xp dir="ltr" placeholder="05xxxxxxxx" value="${esc(x.phone ? ph(x.phone) : '')}">
+  <select data-xl>${opts.map(o => `<option ${o === l ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__new">✏️ وصف آخر…</option></select><button type="button" class="btn s r" data-act="delphone" title="حذف الرقم">✕</button></div>`; };
 const today = () => new Date().toISOString().slice(0, 10);
 const csvBlob = rows => new Blob(['\ufeff' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
 let RESTORE_SRC = null;
+document.addEventListener('change', e => {
+  const sel = e.target.closest('select[data-xl]'); if (!sel || sel.value !== '__new') return;
+  const v = (prompt('اكتب وصف الرقم (مثال: رقم الأخ، رقم السعودية الثاني):') || '').trim();
+  if (!v) { sel.selectedIndex = 0; return; }
+  const o = document.createElement('option'); o.textContent = v; sel.insertBefore(o, sel.firstChild); sel.value = v;
+});
 function restoreDialog(src, staffN, otherTrip) {
   RESTORE_SRC = src;
   openModal(`<div class="row"><h2>استعادة</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
@@ -975,14 +983,14 @@ function teamDirectory(editable) {
       <div class="chips" style="margin-top:8px"><button class="chip ${!teamCat ? 'on' : ''}" data-act="teamcat" data-v="">الكل</button>${cats.map(c => `<button class="chip ${teamCat === c ? 'on' : ''}" data-act="teamcat" data-v="${esc(c)}">${esc(c)} (${ppl.filter(p => p.category === c).length})</button>`).join('')}</div>
       ${editable ? `<div class="actions"><button class="btn p s" data-act="personedit">➕ شخص</button><button class="btn s" data-act="peoplebulk">📋 لصق قائمة</button>${typeof TEAM_DIRECTORY !== 'undefined' && !ppl.length ? `<button class="btn w s" data-act="peopleseed">📥 تحميل فريق رحلة رجب الأولى (${TEAM_DIRECTORY.length})</button>` : ''}<button class="btn s" data-act="exportpeople">📊 تصدير Excel</button><button class="btn s" data-act="snaps">🛟 نقاط الاستعادة</button></div>` : ''}</div>
     ${cats.filter(c => !teamCat || c === teamCat).map(c => `<div class="sec"><h2>${esc(c)}</h2></div><div class="card" style="padding:6px 12px">${ppl.filter(p => p.category === c).map(p => {
-      const t = inTrip(p);
+      const t = inTrip(p), xs = extraPhones(p).length;
       return `<div class="srow person" data-q="${esc((p.name + ' ' + (p.phone || '') + ' ' + extraPhones(p).map(x => x.phone + ' ' + (x.label || '')).join(' ') + ' ' + (p.tasks || '') + ' ' + t.join(' ')).toLowerCase())}"><div class="sp">
-        <b>${esc(p.name)}</b>${p.phone ? ` <span class="muted" dir="ltr">${esc(ph(p.phone))}</span>` : ' <span class="badge b-amb">بلا رقم</span>'}
+        <b>${esc(p.name)}</b>${p.phone && !xs ? ` <span class="muted" dir="ltr">${esc(ph(p.phone))}</span>` : !p.phone ? ' <span class="badge b-amb">بلا رقم</span>' : ''}
         ${p.tasks ? `<div class="muted" style="font-size:13px">🗂️ ${esc(p.tasks)}</div>` : ''}
-        ${extraLines(p)}
+        ${xs ? `<div class="phl-box">${p.phone ? phLine('📞', 'الأساسي', p.phone) : ''}${extraPhones(p).map(x => phLine('📱', x.label || 'رقم آخر', x.phone)).join('')}</div>` : ''}
         ${t.length ? `<div style="font-size:13px;color:var(--g)">🚌 في هذه الرحلة: ${esc(t.join(' · '))}</div>` : ''}
         ${p.notes && editable ? `<div class="muted" style="font-size:12.5px;color:var(--amb)">⚠️ ${esc(p.notes)}</div>` : ''}</div>
-        ${callBtns(p.phone)}${editable ? `<button class="btn s" data-act="personedit" data-id="${p.id}">✏️</button>` : ''}</div>`; }).join('')}</div>`).join('') || '<div class="empty">الدليل فارغ</div>'}`;
+        ${xs ? '' : callBtns(p.phone)}${editable ? `<button class="btn s" data-act="personedit" data-id="${p.id}">✏️</button>` : ''}</div>`; }).join('')}</div>`).join('') || '<div class="empty">الدليل فارغ</div>'}`;
 }
 document.addEventListener('input', e => {
   if (e.target.id !== 'teamq') return;
