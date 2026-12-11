@@ -317,8 +317,19 @@ const linkBtn = p => p.link ? `<a class="btn s" href="${esc(p.link)}" target="_b
 const groupsOf = p => (AUD[p.audience] || AUD.admins).groups;
 function filesHTML(files) {
   if (!files || !files.length) return '';
+  const imgs = files.filter(f => /^image\//.test(f.mime)), rest = files.filter(f => !/^image\//.test(f.mime));
+  return (imgs.length ? `<div class="fimgs">${imgs.map(f => `<img class="fileimg" data-file="${f.id}" data-act="fileopen" data-id="${f.id}" alt="${esc(f.name)}">`).join('')}</div>` : '') +
+    (rest.length ? filesChips(rest) : '');
+}
+function filesChips(files) {
   return `<div class="chips" style="margin-top:8px">${files.map(f => `<button class="chip" data-act="fileopen" data-id="${f.id}">${/image/.test(f.mime) ? '🖼️' : /pdf/.test(f.mime) ? '📄' : /audio/.test(f.mime) ? '🔉' : '📎'} ${esc(f.name)}</button>`).join('')}</div>`;
 }
+
+// مصدر المنشور
+const isVisual = f => /^(image|video)\//.test(f.mime);
+const originOf = p => p.origin || (p.template ? 'card' : (p.files || []).some(isVisual) ? 'media' : 'text');
+const waitingDesign = p => originOf(p) === 'media' && !(p.files || []).some(isVisual) && p.status !== 'archived';
+const ORIGINS = { media: ['🖼️ تصميم جاهز من اللجنة الإعلامية', 'b-purple'], card: ['🎨 بطاقة بقوالب الحملة', 'b-gray'], text: ['✍️ نص فقط', 'b-gray'] };
 
 // الملفات
 async function getFile(id) {
@@ -375,7 +386,10 @@ async function cardBlob(p) {
   imgCache[key] = { url: URL.createObjectURL(blob), blob };
   return imgCache[key];
 }
+const fileObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { fileObs.unobserve(e.target); loadFileImg(e.target); } }), { rootMargin: '300px' }) : null;
+async function loadFileImg(im) { try { im.src = (await getFile(+im.dataset.file)).url; im.classList.add('ok'); } catch (e) { im.classList.add('bad'); } }
 function hydrate() {
+  $$('img[data-file]:not([src])').forEach(im => fileObs ? fileObs.observe(im) : loadFileImg(im));
   $$('img[data-card]').forEach(async im => {
     const p = S.posts.find(x => x.id === +im.dataset.card); if (!p) return;
     try { im.src = (await cardBlob(p)).url; } catch (e) {}
@@ -756,32 +770,34 @@ function vDash() {
 //  المشرف: الرسائل (خطة الرحلة بالمراحل)
 // =====================================================================
 function vPosts() {
-  const counts = { all: S.posts.filter(p => p.status !== 'archived').length, draft: 0, approved: 0, archived: 0 };
+  const counts = { all: S.posts.filter(p => p.status !== 'archived').length, draft: 0, approved: 0, archived: 0, waiting: S.posts.filter(waitingDesign).length, lib: S.posts.filter(p => p.lib_id && p.status !== 'archived').length };
   S.posts.forEach(p => counts[p.status]++);
-  const list = byPhase(S.posts.filter(p => postFilter === 'all' ? p.status !== 'archived' : p.status === postFilter));
+  const list = byPhase(S.posts.filter(p => postFilter === 'all' ? p.status !== 'archived' : postFilter === 'waiting' ? waitingDesign(p) : postFilter === 'lib' ? p.lib_id && p.status !== 'archived' : p.status === postFilter));
   const phases = {};
   list.forEach(p => (phases[phaseOf(p)] = phases[phaseOf(p)] || []).push(p));
   if (!openPhases.size) Object.keys(phases).forEach(k => openPhases.add(k));
   const card = p => {
     const pb = postBuses(p), d = pb.filter(b => isDone(p, b)).length;
     return `<div class="card">
-      <div class="row">${p.seq ? `<span class="badge b-gray">#${p.seq}</span>` : ''}<span class="badge b-gray">${KINDS[p.kind]}</span>${audBadge(p)} ${p.status === 'draft' ? '<span class="badge b-draft">مسودة</span>' : ''}${p.status === 'archived' ? '<span class="badge b-gray">ملغية</span>' : ''}<span class="sp"></span>${p.status === 'approved' ? `<span class="badge ${d === pb.length ? 'b-ok' : 'b-amb'}">${d}/${pb.length}</span>` : ''}</div>
+      <div class="row">${p.seq ? `<span class="badge b-gray">#${p.seq}</span>` : ''}<span class="badge b-gray">${KINDS[p.kind]}</span>${audBadge(p)}${originOf(p) === 'media' ? ' <span class="badge b-purple">🖼️ اللجنة الإعلامية</span>' : ''}${p.lib_id ? ' <span class="badge b-amb">⭐ ثابت</span>' : ''}${waitingDesign(p) ? ' <span class="badge b-admins">⏳ بانتظار التصميم</span>' : ''} ${p.status === 'draft' ? '<span class="badge b-draft">مسودة</span>' : ''}${p.status === 'archived' ? '<span class="badge b-gray">ملغية</span>' : ''}<span class="sp"></span>${p.status === 'approved' ? `<span class="badge ${d === pb.length ? 'b-ok' : 'b-amb'}">${d}/${pb.length}</span>` : ''}</div>
       <h3>${esc(p.title)}</h3>
       ${p.body ? `<div class="body" style="max-height:6em;overflow:hidden">${linkify(p.body)}</div>` : '<div class="muted">لا يوجد نص بعد</div>'}
       ${p.template ? `<img class="cardimg" data-card="${p.id}" alt="" style="max-width:220px">` : ''}${filesHTML(p.files)}
       <div class="muted">${p.publish_at ? '🕒 النشر: ' + fmtDT(p.publish_at) + ' · ' : ''}${p.buses?.length ? 'باص ' + p.buses.join('، ') + ' · ' : ''}${p.to_meals ? 'لفريق الوجبات · ' : ''}${fmtDT(p.updated_at)}</div>
       ${isSup() ? `<div class="actions">
         ${p.status === 'draft' ? `<button class="btn p s" data-act="pstatus" data-v="approved" data-id="${p.id}">✅ اعتماد وإرسال</button>` : ''}
+        ${waitingDesign(p) ? `<label class="btn s w" style="cursor:pointer">📤 رفع التصميم<input type="file" data-upfor="${p.id}" multiple accept="image/*,video/*,application/pdf" hidden></label>` : ''}
         <button class="btn s" data-act="compose" data-id="${p.id}">✏️ تعديل</button>
         <button class="btn s" data-act="compose" data-id="${p.id}" data-copy="1">⧉ نسخ</button>
+        ${p.lib_id ? '' : `<button class="btn s" data-act="tolib" data-id="${p.id}">⭐ للمكتبة</button>`}
         ${p.status === 'approved' ? `<button class="btn s" data-act="alertadmins" data-id="${p.id}">🔔 تنبيه الإداريين</button>` : ''}
         ${p.kind === 'publish' ? `<button class="btn s" data-act="share" data-id="${p.id}">📤 مشاركة</button>` : ''}
         ${p.status !== 'archived' ? `<button class="btn s" data-act="pstatus" data-v="archived" data-id="${p.id}">🚫 إلغاء</button>` : `<button class="btn s" data-act="pstatus" data-v="draft" data-id="${p.id}">↶ إعادة</button>`}
         <button class="btn s r" data-act="pdel" data-id="${p.id}">حذف</button>
       </div>` : ''}</div>`;
   };
-  return `${isSup() ? `<div class="actions" style="margin-top:0"><button class="btn p" data-act="compose">➕ رسالة جديدة</button>${!S.posts.length ? '<button class="btn w" data-act="seedplan">📥 تحميل الخطة النموذجية للعمرة</button>' : ''}</div>` : ''}
-    <div class="chips" style="margin:12px 0">${[['all', 'الكل'], ['draft', 'مسودات'], ['approved', 'معتمدة'], ['archived', 'ملغية']].map(([k, t]) => `<button class="chip ${postFilter === k ? 'on' : ''}" data-act="pfilter" data-v="${k}">${t} (${counts[k]})</button>`).join('')}</div>
+  return `${isSup() ? `<div class="actions" style="margin-top:0"><button class="btn p" data-act="compose">➕ رسالة جديدة</button><button class="btn" data-act="library">📚 المكتبة الثابتة</button>${!S.posts.length ? '<button class="btn w" data-act="seedplan">📥 تحميل الخطة النموذجية للعمرة</button>' : ''}</div>` : ''}
+    <div class="chips" style="margin:12px 0">${[['all', 'الكل'], ['draft', 'مسودات'], ['approved', 'معتمدة'], ['waiting', '⏳ بانتظار التصميم'], ['lib', '⭐ ثابتة'], ['archived', 'ملغية']].filter(([k]) => counts[k] || ['all', 'draft', 'approved'].includes(k) || postFilter === k).map(([k, t]) => `<button class="chip ${postFilter === k ? 'on' : ''}" data-act="pfilter" data-v="${k}">${t} (${counts[k]})</button>`).join('')}</div>
     ${Object.entries(phases).map(([ph, ps]) => {
       const appr = ps.filter(p => p.status === 'approved').length;
       return `<div class="phase" data-act="phase" data-v="${esc(ph)}"><span>${openPhases.has(ph) ? '▾' : '▸'} ${esc(ph)}</span><span class="muted">${appr}/${ps.length} معتمدة</span></div>
@@ -793,7 +809,8 @@ function vPosts() {
 function openComposer(id, copy, preset) {
   const src = id ? S.posts.find(p => p.id === id) : null;
   CMP = src ? JSON.parse(JSON.stringify(src)) : Object.assign({ kind: 'task', audience: 'admins', buses: [], title: '', body: '', checklist: [], count_fields: [], template: null, card: {}, link: '', to_meals: false, pinned: false, phase: PHASES[0], files: [] }, preset || {});
-  if (copy) { delete CMP.id; CMP.title += ' (نسخة)'; CMP.status = 'draft'; }
+  if (copy) { delete CMP.id; delete CMP.lib_id; CMP.title += ' (نسخة)'; CMP.status = 'draft'; }
+  if (!CMP.origin) CMP.origin = src ? originOf(src) : CMP.kind === 'publish' ? 'media' : 'text';
   CMP.buses = CMP.buses || []; CMP.card = CMP.card || {}; CMP.files = CMP.files || [];
   renderComposer();
 }
@@ -802,6 +819,8 @@ function renderComposer() {
   const days = programDays();
   const tplBtns = `<div class="tplpick"><button type="button" data-act="ctpl" data-v="" class="${!c.template ? 'on' : ''}" style="background:#8a8f8d">بدون بطاقة</button>${CARD_TEMPLATES.map(t => `<button type="button" data-act="ctpl" data-v="${t.id}" class="${(TEMPLATE_ALIAS[c.template] || c.template) === t.id ? 'on' : ''}" style="background:${t.color}">${esc(t.name)}</button>`).join('')}</div>`;
   const tpl = TEMPLATE_ALIAS[c.template] || c.template;
+  const org = c.origin || originOf(c), vis = c.files.filter(isVisual);
+  const srcPick = `<div class="chips">${Object.entries(ORIGINS).map(([k, [t]]) => `<button type="button" class="chip tapb ${org === k ? 'on' : ''}" data-act="corigin" data-v="${k}">${t}</button>`).join('')}</div>`;
   openModal(`
     <div class="row"><h2>${c.id ? 'تعديل رسالة' : 'رسالة جديدة'}</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
     <label class="f">نوع الرسالة</label>
@@ -815,9 +834,13 @@ function renderComposer() {
     <label class="f">${c.kind === 'publish' ? 'نص الرسالة (يُرسل مع الصورة)' : 'التفاصيل'}</label>
     <textarea id="c_body" style="min-height:130px" placeholder="السطر الأول عنوان البطاقة · «-» نقطة · «>» سطر ذهبي · «الوقت | النشاط» جدول · *كلمة* تمييز">${esc(c.body)}</textarea>
     <label class="f">رابط (موقع، ملف، تطبيق) — اختياري</label><input type="url" id="c_link" value="${esc(c.link || '')}" placeholder="https://maps.app.goo.gl/...">
-    <label class="f">مرفقات (صور، PDF، صوت)</label>
-    <div class="row"><input type="file" id="c_files" multiple accept="image/*,application/pdf,audio/*" style="flex:1"></div>
-    ${c.files.length ? `<div class="chips" style="margin-top:6px">${c.files.map((f, i) => `<span class="pill">${/image/.test(f.mime) ? '🖼️' : '📄'} ${esc(f.name)} <a href="#" data-act="cfiledel" data-i="${i}">✕</a></span>`).join('')}</div>` : ''}
+    <label class="f">مصدر الصورة / التصميم</label>${srcPick}
+    ${org === 'media' ? `<div class="dropz ${vis.length ? 'has' : ''}">
+        ${vis.length ? `<div class="fimgs">${vis.map(f => /^image/.test(f.mime) ? `<img class="fileimg" data-file="${f.id}" alt="">` : `<span class="pill">🎬 ${esc(f.name)}</span>`).join('')}</div>` : '<div style="font-size:15px;font-weight:700">⏳ بانتظار التصميم من اللجنة الإعلامية</div><div class="muted">احفظها مسودة الآن، وارفع التصميم عند وصوله — تظهر في «بانتظار التصميم».</div>'}
+        <label class="btn p" style="margin-top:8px;cursor:pointer">📤 ${vis.length ? 'إضافة / تغيير التصميم' : 'رفع التصميم'}<input type="file" id="c_files" multiple accept="image/*,video/*,application/pdf" hidden></label></div>` : `
+    <label class="f">مرفقات (صور، PDF، صوت) — اختياري</label>
+    <div class="row"><input type="file" id="c_files" multiple accept="image/*,video/*,application/pdf,audio/*" style="flex:1"></div>`}
+    ${c.files.length ? `<div class="chips" style="margin-top:6px">${c.files.map((f, i) => `<span class="pill">${/image/.test(f.mime) ? '🖼️' : /video/.test(f.mime) ? '🎬' : '📄'} ${esc(f.name)} <a href="#" data-act="cfiledel" data-i="${i}">✕</a></span>`).join('')}</div>` : ''}
     ${c.kind === 'task' ? `
       <label class="f">بنود يؤشّر عليها الإداري (بند في كل سطر)</label>
       <textarea id="c_check" placeholder="فتح مجموعة الباص رجال / نساء&#10;مطابقة عدد الرجال مع الكشف">${esc((c.checklist || []).join('\n'))}</textarea>
@@ -828,8 +851,7 @@ function renderComposer() {
       <div class="muted">رجال، نساء، كادر، سواقين تُحفظ تلقائيًا في بيانات الباص.</div>
       <label class="f">مطلوب قبل (اختياري)</label><input type="datetime-local" id="c_due" value="${toLocalInput(c.due_at)}">` : ''}
     ${c.kind === 'publish' ? `<label class="f">موعد النشر (يصل تذكير للإداريين عند حلوله)</label><input type="datetime-local" id="c_pub" value="${toLocalInput(c.publish_at)}">` : ''}
-    <label class="f">بطاقة مصممة بهوية الحملة</label>
-    ${tplBtns}
+    ${org === 'card' ? `<label class="f">قالب البطاقة</label>${tplBtns}` : ''}
     ${tpl === 'notice' || tpl === 'poster' ? `
       <div class="row"><div class="sp"><label class="f">عنوان الشريط</label><input type="text" id="c_pill" value="${esc(c.card.pill ?? '')}" placeholder="${tpl === 'notice' ? 'تنويه مهم / أخي المعتمر / حرصًا على سلامتكم' : 'لرحلات العمرة الرجبية 1448هـ'}"></div>
       <div class="sp"><label class="f">وسم بالترويسة</label><input type="text" id="c_tag" value="${esc(c.card.tag || '')}" placeholder="الرحلة الأولى"></div></div>
@@ -841,16 +863,17 @@ function renderComposer() {
       <div class="row"><div class="sp"><label class="f">اليوم (من البرنامج)</label><select id="c_day">${days.map(d => `<option ${c.card.day === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}${!days.length ? '<option value="">أضف البرنامج من «التنظيم ← البرنامج»</option>' : ''}</select></div>
       <div class="sp"><label class="f">برنامج</label><select id="c_paud"><option value="men" ${c.card.audience !== 'women' ? 'selected' : ''}>الرجال</option><option value="women" ${c.card.audience === 'women' ? 'selected' : ''}>النساء</option></select></div></div>
       <label class="f">التاريخ</label><input type="text" id="c_date" value="${esc(c.card.date || '')}" placeholder="1 رجب 1448هـ">` : ''}
-    ${c.template ? '<canvas class="prev" id="c_prev"></canvas>' : ''}
+    ${c.template && org === 'card' ? '<canvas class="prev" id="c_prev"></canvas>' : ''}
     <div style="margin-top:12px">
       <label class="ck"><input type="checkbox" id="c_meals" ${c.to_meals ? 'checked' : ''}><span>🍽️ تظهر أيضًا لفريق الوجبات</span></label>
       <label class="ck"><input type="checkbox" id="c_pin" ${c.pinned ? 'checked' : ''}><span>📌 تثبيت في الأعلى</span></label>
+      <label class="ck"><input type="checkbox" id="c_lib" ${c.toLib ? 'checked' : ''}><span>${c.lib_id ? '⭐ هذا منشور ثابت — حدّث نسخته في المكتبة بهذا التعديل' : '⭐ منشور ثابت يتكرر كل رحلة — احفظه في المكتبة'}</span></label>
     </div>
     <div class="actions">
       <button class="btn" data-act="csave" data-v="draft">💾 حفظ كمسودة</button>
       <button class="btn p" data-act="csave" data-v="approved">✅ اعتماد وإرسال للإداريين</button>
     </div>`);
-  drawPreview();
+  drawPreview(); hydrate();
 }
 function readComposer() {
   const c = CMP, v = id => $('#' + id)?.value;
@@ -865,6 +888,7 @@ function readComposer() {
   if ($('#c_day')) { c.card.day = v('c_day'); c.card.audience = v('c_paud'); c.card.date = v('c_date'); }
   if ($('#c_meals')) c.to_meals = $('#c_meals').checked;
   if ($('#c_pin')) c.pinned = $('#c_pin').checked;
+  if ($('#c_lib')) c.toLib = $('#c_lib').checked;
 }
 let prevTimer = null;
 function drawPreview() {
@@ -884,18 +908,24 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'c_files' && CMP) { readComposer(); const up = await uploadFiles([...e.target.files]); CMP.files.push(...up); renderComposer(); return; }
   if (e.target.closest('#sheet') && CMP) drawPreview();
 });
+function postPayload(c, status) {
+  return { id: c.id || null, origin: c.origin || originOf(c), kind: c.kind, title: c.title.trim(), body: c.body, audience: c.audience, buses: c.buses, to_meals: c.to_meals,
+    template: c.template || null, card: c.template ? c.card : {}, link: c.link, checklist: c.kind === 'task' ? c.checklist : [], count_fields: c.kind === 'task' ? c.count_fields : [],
+    publish_at: c.kind === 'publish' ? c.publish_at : null, due_at: c.kind === 'task' ? c.due_at : null, status, pinned: c.pinned, phase: c.phase, seq: c.seq, files: c.files };
+}
 async function saveComposer(status) {
   readComposer();
   const c = CMP;
   if (!c.title.trim()) { toast('اكتب عنوان الرسالة', true); return; }
   if (c.kind !== 'publish') c.audience = 'admins'; else if (c.audience === 'admins') c.audience = 'both';
-  const payload = { id: c.id || null, kind: c.kind, title: c.title.trim(), body: c.body, audience: c.audience, buses: c.buses, to_meals: c.to_meals,
-    template: c.template || null, card: c.template ? c.card : {}, link: c.link, checklist: c.kind === 'task' ? c.checklist : [], count_fields: c.kind === 'task' ? c.count_fields : [],
-    publish_at: c.kind === 'publish' ? c.publish_at : null, due_at: c.kind === 'task' ? c.due_at : null, status, pinned: c.pinned, phase: c.phase, seq: c.seq, files: c.files };
+  if (c.origin !== 'card') c.template = null;
+  if (status === 'approved' && waitingDesign(c) && !confirm('لم يُرفع التصميم بعد. اعتمادها بدون تصميم؟')) return;
+  const payload = postPayload(c, status);
   try {
     const r = await api('post_save', payload);
+    if (c.toLib) { try { await api('lib_save', { post_id: r.id || c.id }); } catch (e) { toast('لم تُحفظ في المكتبة: ' + e.message, true); } }
     closeModal();
-    toast(status === 'draft' ? 'حُفظت كمسودة' : 'اعتُمدت وأُرسلت للإداريين');
+    toast((status === 'draft' ? 'حُفظت كمسودة' : 'اعتُمدت وأُرسلت للإداريين') + (c.toLib ? ' · ⭐ وحُفظت في المكتبة' : ''));
     await refresh(true);
     if (status === 'approved') alertAdmins(r.id || c.id);
   } catch (e) { toast(e.message, true); }
@@ -961,7 +991,15 @@ const phoneRow = x => { const l = x.label || 'رقم آخر', opts = PHONE_LABEL
   <select data-xl>${opts.map(o => `<option ${o === l ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__new">✏️ وصف آخر…</option></select><button type="button" class="btn s r" data-act="delphone" title="حذف الرقم">✕</button></div>`; };
 const today = () => new Date().toISOString().slice(0, 10);
 const csvBlob = rows => new Blob(['\ufeff' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-let RESTORE_SRC = null;
+let RESTORE_SRC = null, LIB = [];
+// رفع تصميم اللجنة الإعلامية مباشرة على المنشور
+document.addEventListener('change', async e => {
+  const inp = e.target.closest('input[data-upfor]'); if (!inp || !inp.files.length) return;
+  const p = S.posts.find(x => x.id === +inp.dataset.upfor); if (!p) return;
+  const up = await uploadFiles([...inp.files]); if (!up.length) return;
+  const c = Object.assign({}, p, { files: [...(p.files || []), ...up], origin: 'media', template: null });
+  await act('post_save', postPayload(c, p.status), '✅ رُفع التصميم');
+});
 document.addEventListener('change', e => {
   const sel = e.target.closest('select[data-xl]'); if (!sel || sel.value !== '__new') return;
   const v = (prompt('اكتب وصف الرقم (مثال: رقم الأخ، رقم السعودية الثاني):') || '').trim();
@@ -1224,9 +1262,30 @@ const A = {
   pfilter: el => { postFilter = el.dataset.v; render(); },
   phase: el => { const v = el.dataset.v; openPhases.has(v) ? openPhases.delete(v) : openPhases.add(v); render(); },
   compose: el => openComposer(el.dataset.id ? +el.dataset.id : null, el.dataset.copy === '1'),
-  ckind: el => { readComposer(); CMP.kind = el.dataset.v; if (CMP.kind === 'publish' && CMP.audience === 'admins') CMP.audience = 'both'; if (CMP.kind === 'publish' && !CMP.template) CMP.template = 'notice'; renderComposer(); },
+  ckind: el => { readComposer(); CMP.kind = el.dataset.v; if (CMP.kind === 'publish' && CMP.audience === 'admins') CMP.audience = 'both'; if (CMP.kind === 'publish' && !CMP.id && CMP.origin === 'text' && !CMP.files.length) CMP.origin = 'media'; renderComposer(); },
   caud: el => { readComposer(); CMP.audience = el.dataset.v; renderComposer(); },
   cbus: el => { readComposer(); const v = el.dataset.v; if (v === 'all') CMP.buses = []; else { const b = +v; CMP.buses = CMP.buses.includes(b) ? CMP.buses.filter(x => x !== b) : [...CMP.buses, b].sort((a, c) => a - c); } renderComposer(); },
+  tolib: async el => { if (confirm('حفظ هذا المنشور في المكتبة الثابتة ليُستخدم في كل رحلة؟')) await act('lib_save', { post_id: +el.dataset.id }, '⭐ حُفظ في المكتبة الثابتة'); },
+  library: async () => {
+    let r; try { r = await api('lib_list', {}); } catch (e) { return toast(e.message, true); }
+    LIB = r.list;
+    const ph = {}; LIB.forEach(l => (ph[l.phase || 'أخرى'] = ph[l.phase || 'أخرى'] || []).push(l));
+    openModal(`<div class="row"><h2>📚 المكتبة الثابتة</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
+      <div class="muted">منشورات ومهام تتكرر كل رحلة. اختر ما تريد وأضفه لهذه الرحلة كمسودات، ثم اعتمده في وقته. لإضافة منشور للمكتبة: «⭐ للمكتبة» على أي رسالة.</div>
+      ${LIB.length ? `<div class="actions"><button class="btn s" data-act="libpickall">☑️ تحديد غير المضاف</button></div>` + Object.entries(ph).map(([k, l]) => `<div class="sec"><h2>${esc(k)}</h2></div><div class="card" style="padding:4px 12px">${l.map(x => `<div class="srow">
+        <label class="ck" style="border:0;flex:1;padding:4px 0"><input type="checkbox" data-lib="${x.id}" ${x.in_trip ? 'disabled' : ''}><span><b>${esc(x.title)}</b> <span class="muted" style="font-size:12.5px">${KINDS[x.kind] || ''}${x.files?.some(isVisual) ? ' · 🖼️ تصميم' : x.template ? ' · 🎨 بطاقة' : ''}${x.in_trip ? ' · ✓ موجودة في الرحلة' : ''}</span></span></label>
+        <button class="btn s r" data-act="libdel" data-id="${x.id}" title="حذف من المكتبة">🗑️</button></div>`).join('')}</div>`).join('') +
+        `<div class="actions"><button class="btn p" data-act="libadd">➕ إضافة المحدد لهذه الرحلة</button></div>` : '<div class="empty">المكتبة فارغة — اضغط «⭐ للمكتبة» على المنشورات الثابتة</div>'}`);
+  },
+  libpickall: () => $$('input[data-lib]:not(:disabled)').forEach(x => x.checked = true),
+  libadd: async () => {
+    const ids = $$('input[data-lib]:checked').map(x => +x.dataset.lib);
+    if (!ids.length) return toast('اختر منشورًا واحدًا على الأقل', true);
+    const r = await act('lib_add', { ids });
+    if (r) { closeModal(); toast(`أُضيف ${r.added} كمسودات — راجعها واعتمدها`); postFilter = 'draft'; TAB = 'posts'; render(); }
+  },
+  libdel: async el => { if (confirm('حذف هذا المنشور من المكتبة؟ (لا يُحذف من الرحلات)') && await act('lib_delete', { id: +el.dataset.id }, 'حُذف من المكتبة')) A.library(); },
+  corigin: el => { readComposer(); CMP.origin = el.dataset.v; if (CMP.origin === 'card') { if (!CMP.template) CMP.template = 'notice'; } else CMP.template = null; renderComposer(); },
   ctpl: el => { readComposer(); CMP.template = el.dataset.v || null; if (CMP.template === 'program' && !CMP.card.day) CMP.card.day = programDays()[0]; renderComposer(); },
   ccf: (el, e) => { e?.preventDefault(); readComposer(); const f = el.dataset.v; CMP.count_fields = CMP.count_fields.includes(f) ? CMP.count_fields.filter(x => x !== f) : [...CMP.count_fields, f]; renderComposer(); },
   ccfadd: () => { readComposer(); const f = $('#c_cfnew').value.trim(); if (f && !CMP.count_fields.includes(f)) CMP.count_fields.push(f); renderComposer(); },
