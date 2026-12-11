@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تقرير الإدارة — حملة الخلف للحج والعمرة</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/fonts.css">
+<style>
+:root{--g:#1e7272;--gold:#c2922c;--bg:#f3f1ec;--ink:#1f2a28;--mut:#6b7470;--line:#e4e0d6;--c1:#008f8a;--c2:#b07d12;--c3:#8a63b8;--none:#cfd5d3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Tajawal,Tahoma,sans-serif}
+header{background:var(--g);color:#fff;padding:18px 20px;display:flex;align-items:center;gap:14px}
+header img{height:64px}
+header h1{margin:0;font-size:22px}
+header .sub{opacity:.88;font-size:14px;margin-top:4px}
+header .sp{flex:1}
+header button{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.kpi div{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.kpi b{display:block;font-size:26px;color:var(--g)}
+.kpi span{color:var(--mut);font-size:13.5px}
+.kpi small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px;break-inside:avoid}
+.card h2{margin:0 0 4px;font-size:17px;color:#155858}
+.card .note{color:var(--mut);font-size:13px;margin-bottom:10px}
+.chart{position:relative;height:280px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:center}
+th{background:#faf8f3;color:#155858}
+td.t{text-align:right}
+.tbl{overflow-x:auto}
+.ok{color:#0f766e;font-weight:700}.bad{color:#b42318;font-weight:700}
+.muted{color:var(--mut)}
+.empty{color:var(--mut);text-align:center;padding:20px}
+details summary{cursor:pointer;color:var(--g);font-size:13.5px;margin-top:8px}
+tr.click{cursor:pointer}tr.click:hover td{background:#f6faf9}
+@media(max-width:560px){.grid2{grid-template-columns:1fr}header img{height:48px}}
+@media print{header button{display:none}body{background:#fff}.card{border-color:#ddd}}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo-white.png" alt="" onerror="this.remove()">
+  <div><h1 id="title">تقرير الإدارة</h1><div class="sub" id="subtitle">جارٍ التحميل…</div></div>
+  <span class="sp"></span>
+  <button id="back" style="display:none">→ كل الرحلات</button>
+  <button onclick="window.print()">🖨️ طباعة / PDF</button>
+</header>
+<main id="main"><div class="empty">جارٍ التحميل…</div></main>
+
+<script src="config.js"></script>
+<script src="vendor/chart.umd.js"></script>
+<script>
+'use strict';
+const Q = new URLSearchParams(location.search);
+const KEY = Q.get('k') || Q.get('s');
+const SEASON = !!Q.get('s');
+const C = { men: '#008f8a', women: '#b07d12', staff: '#8a63b8', none: '#cfd5d3' };
+const PHASES = ['قبل الانطلاق', 'يوم الانطلاق والطريق', 'الميقات والحرم', 'الإقامة بمكة', 'العودة', 'بعد الرحلة'];
+const MILESTONES = [['move', 'الانطلاق'], ['miqat_in', 'وصول الميقات'], ['miqat_out', 'الخروج من الميقات'], ['haram', 'وصول الحرم'], ['all_done', 'انتهاء الأعمال'], ['hotel', 'وصول الفندق'], ['return_move', 'انطلاق العودة'], ['return_home', 'الوصول للأحساء']];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = d => d ? new Intl.DateTimeFormat('ar', { weekday: 'short', hour: 'numeric', minute: '2-digit', numberingSystem: 'latn' }).format(new Date(d)) : '—';
+const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+const dur = (a, b) => { if (!a || !b) return '—'; const m = Math.round((new Date(b) - new Date(a)) / 60000); return m < 0 ? '—' : `${Math.floor(m / 60)} س ${m % 60} د`; };
+Chart.defaults.font.family = 'Tajawal, Tahoma, sans-serif';
+Chart.defaults.font.size = 13;
+Chart.defaults.color = '#4b5552';
+Chart.defaults.plugins.legend.rtl = true;
+Chart.defaults.plugins.legend.labels.boxWidth = 12;
+Chart.defaults.plugins.tooltip.rtl = true;
+Chart.defaults.plugins.tooltip.textDirection = 'rtl';
+Chart.defaults.maintainAspectRatio = false;
+const charts = [];
+const bar = (id, labels, datasets, opts = {}) => {
+  const el = document.getElementById(id); if (!el) return;
+  charts.push(new Chart(el, {
+    type: 'bar',
+    data: { labels, datasets: datasets.map(d => Object.assign({ borderRadius: 4, borderSkipped: 'start', maxBarThickness: 30, borderColor: '#fff', borderWidth: d.stack ? { top: 2 } : 0 }, d)) },
+    options: Object.assign({
+      indexAxis: opts.horizontal ? 'y' : 'x',
+      plugins: { legend: { display: datasets.length > 1, position: 'top', align: 'start' }, tooltip: { callbacks: opts.tip ? { label: opts.tip } : {} } },
+      scales: {
+        x: { stacked: !!opts.stacked, grid: { display: !!opts.horizontal, color: '#eee' }, reverse: true, max: opts.horizontal && opts.max ? opts.max : undefined, ticks: opts.horizontal && opts.pct ? { callback: v => v + '%' } : {} },
+        y: { stacked: !!opts.stacked, beginAtZero: true, grid: { color: '#eee', display: !opts.horizontal }, position: opts.horizontal ? 'right' : 'right', max: !opts.horizontal && opts.max ? opts.max : undefined, ticks: !opts.horizontal && opts.pct ? { callback: v => v + '%' } : {} }
+      }
+    }, opts.extra || {})
+  }));
+};
+async function rpc(body) {
+  const h = { 'Content-Type': 'application/json', apikey: CONFIG.SUPABASE_KEY };
+  if (String(CONFIG.SUPABASE_KEY).startsWith('eyJ')) h.Authorization = 'Bearer ' + CONFIG.SUPABASE_KEY;
+  const r = await fetch(`${CONFIG.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/report`, { method: 'POST', headers: h, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('تعذّر الاتصال (' + r.status + ')');
+  return r.json();
+}
+function fail(msg) { $('#main').innerHTML = `<div class="card empty">${esc(msg)}</div>`; $('#subtitle').textContent = ''; }
+
+// ---------------- تقرير الموسم ----------------
+function seasonView(d) {
+  charts.splice(0).forEach(c => c.destroy());
+  $('#title').textContent = 'تقرير الموسم — كل الرحلات';
+  $('#subtitle').textContent = `${d.trips.length} رحلات · حُدّث ${fmt(new Date())}`;
+  $('#back').style.display = 'none';
+  const T = d.trips;
+  const sum = k => T.reduce((a, t) => a + (t[k] || 0), 0);
+  $('#main').innerHTML = `
+    <div class="kpi">
+      <div><span>الرحلات</span><b>${T.length}</b></div>
+      <div><span>المعتمرون</span><b>${sum('men') + sum('women')}</b><small>رجال ${sum('men')} · نساء ${sum('women')}</small></div>
+      <div><span>الكادر</span><b>${sum('staff')}</b></div>
+      <div><span>إنجاز المهام والنشر</span><b>${pct(sum('tasks_done'), sum('tasks_total'))}%</b></div>
+      <div><span>البلاغات</span><b>${sum('reports_total')}</b><small>مفتوحة ${sum('reports_open')}</small></div>
+      <div><span>الوجبات</span><b>${sum('meals_del')}</b><small>من ${sum('meals_req')} مطلوبة</small></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>المعتمرون في كل رحلة</h2><div class="chart"><canvas id="cs1"></canvas></div></div>
+      <div class="card"><h2>نسبة إنجاز المهام والنشر</h2><div class="chart"><canvas id="cs2"></canvas></div></div>
+    </div>
+    <div class="card"><h2>الرحلات</h2><div class="note">اضغط على الرحلة لعرض تقريرها التفصيلي.</div><div class="tbl"><table>
+      <thead><tr><th style="text-align:right">الرحلة</th><th>التاريخ</th><th>الحافلات</th><th>المعتمرون</th><th>الإنجاز</th><th>التجهيز</th><th>البلاغات</th><th>الوجبات</th></tr></thead>
+      <tbody>${T.map(t => `<tr class="click" data-id="${t.id}"><td class="t"><b>${esc(t.name)}</b></td><td>${esc(t.start_date || '—')}</td><td>${t.bus_count}</td><td>${t.men + t.women}</td>
+        <td>${pct(t.tasks_done, t.tasks_total)}%</td><td>${t.prep_total ? t.prep_done + '/' + t.prep_total : '—'}</td><td>${t.reports_total}${t.reports_open ? ` <span class="bad">(${t.reports_open})</span>` : ''}</td>
+        <td>${t.meals_req ? `${t.meals_del}/${t.meals_req}` : '—'}</td></tr>`).join('')}</tbody></table></div></div>`;
+  const labels = T.map(t => t.name.replace(/^عمرة\s*/, ''));
+  bar('cs1', labels, [{ label: 'رجال', data: T.map(t => t.men), backgroundColor: C.men, stack: 'a' }, { label: 'نساء', data: T.map(t => t.women), backgroundColor: C.women, stack: 'a' }], { stacked: true });
+  bar('cs2', labels, [{ label: 'الإنجاز', data: T.map(t => pct(t.tasks_done, t.tasks_total)), backgroundColor: C.men }], { pct: true, max: 100, tip: c => c.raw + '%' });
+  document.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => load(+tr.dataset.id));
+}
+
+// ---------------- تقرير الرحلة ----------------
+function tripView(d) {
+  charts.splice(0).forEach(c => c.destroy());
+  const t = d.trip, B = Array.from({ length: t.bus_count }, (_, i) => i + 1);
+  $('#title').textContent = t.name;
+  $('#subtitle').textContent = `${t.start_date || ''}${t.end_date ? ' ← ' + t.end_date : ''} · ${t.bus_count} حافلات · حُدّث ${fmt(d.now)}`;
+  $('#back').style.display = d.season ? '' : 'none';
+  const st = b => d.bus_stats.find(x => x.bus_no === b) || {};
+  const men = B.reduce((a, b) => a + (st(b).men || 0), 0), women = B.reduce((a, b) => a + (st(b).women || 0), 0);
+  const staff = B.reduce((a, b) => a + (st(b).staff_m || 0) + (st(b).staff_w || 0), 0);
+  const approved = d.posts.filter(p => p.status === 'approved');
+  const pb = p => (p.buses && p.buses.length) ? p.buses : B;
+  const resp = (pid, b) => d.responses.find(r => r.post_id === pid && r.bus_no === b);
+  const done = (p, b) => { const r = resp(p.id, b); return p.kind === 'publish' ? r?.status === 'done' : !!r && r.status !== 'issue'; };
+  const perBus = kind => B.map(b => { const ps = approved.filter(p => (kind ? p.kind === kind : p.kind !== 'publish') && pb(p).includes(b)); return { n: ps.filter(p => done(p, b)).length, t: ps.length }; });
+  const tasksB = perBus(null), pubB = perBus('publish');
+  const tTot = tasksB.reduce((a, x) => a + x.t, 0), tDone = tasksB.reduce((a, x) => a + x.n, 0);
+  const pTot = pubB.reduce((a, x) => a + x.t, 0), pDone = pubB.reduce((a, x) => a + x.n, 0);
+  const issues = d.responses.filter(r => r.status === 'issue').length;
+  const prepA = d.prep.filter(x => x.status !== 'cancel'), prepD = prepA.filter(x => x.status === 'done');
+  const supTot = d.supplies.length * B.length, supGot = d.supply_checks.filter(c => c.received).length;
+  const retItems = d.supplies.filter(i => i.returnable), retTot = retItems.length * B.length;
+  const retGot = d.supply_checks.filter(c => c.returned && retItems.some(i => i.id === c.item_id)).length;
+  const req = d.orders.reduce((a, o) => a + (o.requested || 0), 0), del = d.orders.reduce((a, o) => a + (o.delivered || 0), 0);
+  const repRes = d.reports.filter(r => r.status === 'resolved' && r.resolved_at);
+  const avgRes = repRes.length ? Math.round(repRes.reduce((a, r) => a + (new Date(r.resolved_at) - new Date(r.created_at)), 0) / repRes.length / 60000) : null;
+  const ev = (b, k) => d.events.find(e => e.bus_no === b && e.kind === k)?.created_at;
+
+  $('#main').innerHTML = `
+    <div class="kpi">
+      <div><span>المعتمرون</span><b>${men + women || '—'}</b><small>رجال ${men} · نساء ${women}</small></div>
+      <div><span>الكادر</span><b>${staff}</b><small>${B.length} حافلات</small></div>
+      <div><span>إنجاز المهام</span><b>${pct(tDone, tTot)}%</b><small>${tDone} من ${tTot}${issues ? ` · ملاحظات ${issues}` : ''}</small></div>
+      <div><span>النشر في القروبات</span><b>${pct(pDone, pTot)}%</b><small>${pDone} من ${pTot}</small></div>
+      <div><span>مهام التجهيز</span><b>${prepA.length ? pct(prepD.length, prepA.length) + '%' : '—'}</b><small>${prepD.length} من ${prepA.length}</small></div>
+      <div><span>استلام العهدة</span><b>${supTot ? pct(supGot, supTot) + '%' : '—'}</b><small>${retTot ? `المسترجع ${pct(retGot, retTot)}%` : ''}</small></div>
+      <div><span>الوجبات</span><b>${del || '—'}</b><small>من ${req} مطلوبة${req && del && del !== req ? ` · فرق ${req - del}` : ''}</small></div>
+      <div><span>البلاغات</span><b>${d.reports.length}</b><small>مفتوحة ${d.reports.filter(r => r.status === 'open').length}${avgRes != null ? ` · متوسط المعالجة ${avgRes} د` : ''}</small></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>المعتمرون والكادر في كل حافلة</h2><div class="chart"><canvas id="c1"></canvas></div>
+        <details><summary>عرض كجدول</summary><table><tr><th>الحافلة</th><th>رجال</th><th>نساء</th><th>كادر</th><th>سواقين</th></tr>${B.map(b => `<tr><td>${b}</td><td>${st(b).men ?? '—'}</td><td>${st(b).women ?? '—'}</td><td>${(st(b).staff_m || 0) + (st(b).staff_w || 0)}</td><td>${st(b).drivers ?? '—'}</td></tr>`).join('')}</table></details></div>
+      <div class="card"><h2>نسبة الإنجاز في كل حافلة</h2><div class="note">المهام والاطلاع، والنشر في القروبات.</div><div class="chart"><canvas id="c2"></canvas></div>
+        <details><summary>عرض كجدول</summary><table><tr><th>الحافلة</th><th>المهام</th><th>النشر</th></tr>${B.map((b, i) => `<tr><td>${b}</td><td>${tasksB[i].n}/${tasksB[i].t}</td><td>${pubB[i].n}/${pubB[i].t}</td></tr>`).join('')}</table></details></div>
+    </div>
+    <div class="card"><h2>مراحل الطريق لكل حافلة</h2><div class="note">أوقات تسجيل الإداريين لكل مرحلة، ومدة الطريق من الانطلاق حتى الحرم.</div><div class="tbl"><table>
+      <thead><tr><th>الحافلة</th>${MILESTONES.map(m => `<th>${m[1]}</th>`).join('')}<th>الانطلاق ← الحرم</th><th>تأخير / عطل</th></tr></thead>
+      <tbody>${B.map(b => `<tr><td><b>${b}</b></td>${MILESTONES.map(([k]) => `<td>${fmt(ev(b, k))}</td>`).join('')}<td><b>${dur(ev(b, 'move'), ev(b, 'haram'))}</b></td>
+        <td>${d.events.filter(e => e.bus_no === b && e.kind === 'delay').map(e => esc(e.note || '')).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="grid2">
+      <div class="card"><h2>الرسائل حسب مراحل الرحلة</h2><div class="chart"><canvas id="c3"></canvas></div></div>
+      <div class="card"><h2>الوجبات في محطات الطريق</h2><div class="chart"><canvas id="c4"></canvas></div>
+        <details><summary>تفاصيل الفرق لكل حافلة</summary><table><tr><th style="text-align:right">المحطة</th><th>الحافلة</th><th>المطلوب</th><th>المستلم</th></tr>
+        ${d.stops.flatMap(s => d.orders.filter(o => o.stop_id === s.id && o.delivered != null && o.requested != null && o.delivered !== o.requested).map(o => `<tr><td class="t">${esc(s.name)}</td><td>${o.bus_no}</td><td>${o.requested}</td><td class="bad">${o.delivered}</td></tr>`)).join('') || '<tr><td colspan="4" class="muted">لا فروقات</td></tr>'}</table></details></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>العهدة: الاستلام والتسليم</h2><div class="chart"><canvas id="c5"></canvas></div></div>
+      <div class="card"><h2>مهام التجهيز قبل الرحلة</h2><div class="note">${prepD.length} منجزة من ${prepA.length}</div>
+        ${d.prep.filter(x => x.status === 'doing').map(x => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)">⏳ <b>${esc(x.title)}</b> <span class="muted">— ${esc(x.owner || '')}</span>${x.note ? `<div class="muted" style="font-size:13px">${esc(x.note)}</div>` : ''}</div>`).join('') || '<div class="ok">✓ اكتملت جميع مهام التجهيز</div>'}</div>
+    </div>
+    <div class="card"><h2>البلاغات</h2><div class="tbl"><table><thead><tr><th>الحافلة</th><th style="text-align:right">البند</th><th>العدد</th><th>الوقت</th><th>الحالة</th><th>زمن المعالجة</th></tr></thead>
+      <tbody>${d.reports.map(r => `<tr><td>${r.bus_no || 'الوجبات'}</td><td class="t">${esc(r.item)}${r.note ? ` <span class="muted">— ${esc(r.note)}</span>` : ''}</td><td>${r.qty ?? ''}</td><td>${fmt(r.created_at)}</td>
+        <td class="${r.status === 'open' ? 'bad' : 'ok'}">${r.status === 'open' ? 'مفتوح' : 'تمت المعالجة'}</td><td>${r.resolved_at ? dur(r.created_at, r.resolved_at) : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">لا توجد بلاغات</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h2>ملاحظات الإداريين</h2>
+      ${d.responses.filter(r => r.status === 'issue').map(r => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)"><b>باص ${r.bus_no}</b> — ${esc(d.posts.find(p => p.id === r.post_id)?.title || '')}</div>`).join('') || '<div class="muted">لا توجد ملاحظات مفتوحة</div>'}</div>`;
+
+  bar('c1', B.map(b => 'باص ' + b), [
+    { label: 'رجال', data: B.map(b => st(b).men || 0), backgroundColor: C.men, stack: 'a' },
+    { label: 'نساء', data: B.map(b => st(b).women || 0), backgroundColor: C.women, stack: 'a' },
+    { label: 'كادر', data: B.map(b => (st(b).staff_m || 0) + (st(b).staff_w || 0)), backgroundColor: C.staff, stack: 'a' }], { stacked: true });
+  bar('c2', B.map(b => 'باص ' + b), [
+    { label: 'المهام', data: tasksB.map(x => pct(x.n, x.t)), backgroundColor: C.men },
+    { label: 'النشر', data: pubB.map(x => pct(x.n, x.t)), backgroundColor: C.women }], { pct: true, max: 100, tip: c => `${c.dataset.label}: ${c.raw}%` });
+  const ph = PHASES.filter(p => d.posts.some(x => x.phase === p));
+  bar('c3', ph, [
+    { label: 'معتمدة', data: ph.map(p => d.posts.filter(x => x.phase === p && x.status === 'approved').length), backgroundColor: C.men, stack: 'a' },
+    { label: 'مسودات', data: ph.map(p => d.posts.filter(x => x.phase === p && x.status === 'draft').length), backgroundColor: C.none, stack: 'a' }], { stacked: true, horizontal: true });
+  bar('c4', d.stops.map(s => s.name.split('—')[0].trim()), [
+    { label: 'المطلوب', data: d.stops.map(s => d.orders.filter(o => o.stop_id === s.id).reduce((a, o) => a + (o.requested || 0), 0)), backgroundColor: C.men },
+    { label: 'المستلم', data: d.stops.map(s => d.orders.filter(o => o.stop_id === s.id).reduce((a, o) => a + (o.delivered || 0), 0)), backgroundColor: C.women }]);
+  bar('c5', B.map(b => 'باص ' + b), [
+    { label: 'الاستلام', data: B.map(b => pct(d.supply_checks.filter(c => c.bus_no === b && c.received).length, d.supplies.length)), backgroundColor: C.men },
+    { label: 'تسليم المسترجعات', data: B.map(b => pct(d.supply_checks.filter(c => c.bus_no === b && c.returned && retItems.some(i => i.id === c.item_id)).length, retItems.length)), backgroundColor: C.women }], { pct: true, max: 100, tip: c => `${c.dataset.label}: ${c.raw}%` });
+}
+
+async function load(tripId) {
+  try {
+    const d = await rpc({ p_key: KEY, p_trip: tripId || null });
+    if (d.error) return fail('الرابط غير صحيح أو تم تغييره. اطلب رابطًا جديدًا من المشرف.');
+    if (d.trips) seasonView(d); else tripView(d);
+    window.scrollTo(0, 0);
+  } catch (e) { fail(e.message); }
+}
+$('#back').onclick = () => load(null);
+if (!KEY) fail('رابط التقرير ناقص.'); else load(null);
+</script>
+</body>
+</html>
