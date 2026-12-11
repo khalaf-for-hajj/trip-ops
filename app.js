@@ -946,6 +946,24 @@ function vOrg() {
 const PHONE_LABELS = ['رقم آخر', 'واتساب', 'العمل', 'المنزل', 'الزوجة', 'قريب للطوارئ'];
 const phoneRow = x => `<div class="phrow"><input type="tel" data-xp dir="ltr" placeholder="05xxxxxxxx" value="${esc(x.phone ? ph(x.phone) : '')}">
   <input type="text" data-xl list="phlabels" placeholder="الوصف" value="${esc(x.label || '')}"><button type="button" class="btn s r" data-act="delphone" title="حذف الرقم">✕</button></div>`;
+const today = () => new Date().toISOString().slice(0, 10);
+const csvBlob = rows => new Blob(['\ufeff' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+let RESTORE_SRC = null;
+function restoreDialog(src, staffN, otherTrip) {
+  RESTORE_SRC = src;
+  openModal(`<div class="row"><h2>استعادة</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
+    <div class="muted">ماذا تستعيد؟ ما تختاره يعود كما كان في النسخة تمامًا.</div>
+    <label class="ck"><input type="checkbox" id="rs_people" checked><span>📇 دليل الفريق (الأسماء والأرقام والمهام)</span></label>
+    ${staffN ? `<label class="ck"><input type="checkbox" id="rs_staff" ${otherTrip ? '' : 'checked'}><span>👥 توزيع الطاقم (${staffN}) إلى رحلة «${esc(S.trip.name)}»${otherTrip ? ' — ⚠️ النسخة من رحلة أخرى' : ''}</span></label>` : ''}
+    <div class="actions"><button class="btn p" data-act="dorestore">استعادة</button></div>`);
+}
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'restorefile' || !e.target.files[0]) return;
+  try { const data = JSON.parse(await e.target.files[0].text()); e.target.value = '';
+    if (!Array.isArray(data.people)) throw new Error('هذا ليس ملف نسخة احتياطية من التطبيق');
+    restoreDialog({ data }, (data.staff || []).length, data.trip_id && data.trip_id !== S.trip.id);
+  } catch (err) { toast(err.message || 'تعذّر قراءة الملف', true); }
+});
 function teamDirectory(editable) {
   const ppl = (S.people || []);
   const inTrip = p => S.staff.filter(x => x.person_id === p.id || x.name === p.name).map(x => x.bus_no ? `باص ${x.bus_no} — ${x.role}` : (x.grp === 'المسؤوليات' ? x.role : `${x.grp}: ${x.role}`));
@@ -955,7 +973,7 @@ function teamDirectory(editable) {
       <div class="muted" style="margin-top:4px">يبقى لكل الرحلات. التوزيع على الباصات يختلف من رحلة لأخرى، والأسماء والأرقام والمهام الدائمة تُحفظ هنا مرة واحدة.</div>
       <input type="search" id="teamq" placeholder="🔎 بحث بالاسم أو الرقم أو المهمة" value="${esc(teamQ)}" style="margin-top:10px">
       <div class="chips" style="margin-top:8px"><button class="chip ${!teamCat ? 'on' : ''}" data-act="teamcat" data-v="">الكل</button>${cats.map(c => `<button class="chip ${teamCat === c ? 'on' : ''}" data-act="teamcat" data-v="${esc(c)}">${esc(c)} (${ppl.filter(p => p.category === c).length})</button>`).join('')}</div>
-      ${editable ? `<div class="actions"><button class="btn p s" data-act="personedit">➕ شخص</button><button class="btn s" data-act="peoplebulk">📋 لصق قائمة</button>${typeof TEAM_DIRECTORY !== 'undefined' ? `<button class="btn w s" data-act="peopleseed">📥 تحميل فريق رحلة رجب الأولى (${TEAM_DIRECTORY.length})</button>` : ''}</div>` : ''}</div>
+      ${editable ? `<div class="actions"><button class="btn p s" data-act="personedit">➕ شخص</button><button class="btn s" data-act="peoplebulk">📋 لصق قائمة</button>${typeof TEAM_DIRECTORY !== 'undefined' && !ppl.length ? `<button class="btn w s" data-act="peopleseed">📥 تحميل فريق رحلة رجب الأولى (${TEAM_DIRECTORY.length})</button>` : ''}<button class="btn s" data-act="exportpeople">📊 تصدير Excel</button><button class="btn s" data-act="snaps">🛟 نقاط الاستعادة</button></div>` : ''}</div>
     ${cats.filter(c => !teamCat || c === teamCat).map(c => `<div class="sec"><h2>${esc(c)}</h2></div><div class="card" style="padding:6px 12px">${ppl.filter(p => p.category === c).map(p => {
       const t = inTrip(p);
       return `<div class="srow person" data-q="${esc((p.name + ' ' + (p.phone || '') + ' ' + extraPhones(p).map(x => x.phone + ' ' + (x.label || '')).join(' ') + ' ' + (p.tasks || '') + ' ' + t.join(' ')).toLowerCase())}"><div class="sp">
@@ -1005,9 +1023,14 @@ function vSettings() {
     ${['supervisor', 'admin', 'meals', 'viewer'].map(r => byRole(r).length ? `<div class="muted" style="margin-top:10px;font-weight:700">${ROLES[r]}</div>` + byRole(r).map(m => `<div class="srow"><div class="sp"><b>${esc(m.name)}</b>${m.bus_no ? ` <span class="badge b-gray">باص ${m.bus_no}</span>` : ''}${m.has_pin ? ' <span class="badge b-gray">🔒</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">0${esc(m.phone)}</div></div><button class="btn s" data-act="memedit" data-id="${m.id}">✏️</button><button class="btn s r" data-act="memdel" data-id="${m.id}">✕</button></div>`).join('') : '').join('')}
     <div class="actions"><button class="btn p" data-act="memedit">➕ إضافة شخص</button><button class="btn" data-act="membulk">📋 إضافة مجموعة</button></div></div>
 
-  <div class="card"><h3>📥 الخطة النموذجية لرحلة العمرة</h3>
+  <div class="card"><h3>🛟 النسخ الاحتياطي ونقاط الاستعادة</h3>
+    <div class="muted">يحفظ التطبيق نقطة استعادة تلقائيًا كل يوم، وقبل أي لصق جماعي أو حذف باص أو إزالة من الدليل أو استعادة. ولك أن تنزّل نسخة كاملة على جهازك.</div>
+    <div class="actions"><button class="btn p" data-act="backupall">💾 تنزيل نسخة كاملة</button><button class="btn" data-act="snaps">🛟 نقاط الاستعادة</button><button class="btn" data-act="snapmake">📸 حفظ نقطة الآن</button></div>
+    <div class="actions" style="margin-top:6px"><button class="btn s" data-act="exportpeople">📊 دليل الفريق (Excel)</button><button class="btn s" data-act="exportstaff">📊 توزيع هذه الرحلة (Excel)</button><label class="btn s" style="cursor:pointer">📤 استعادة من ملف<input type="file" id="restorefile" accept=".json,application/json" hidden></label></div></div>
+
+  ${!(S.posts.length || S.supplies.length || S.prep.length) ? `<div class="card"><h3>📥 الخطة النموذجية لرحلة العمرة</h3>
     <div class="muted">${PLAN_POSTS.length} رسالة ومهمة موزعة على مراحل الرحلة، و${PLAN_SUPPLIES.length} بند عهدة، و${PLAN_PREP.length} مهمة تجهيز، والمرجع، والبرنامج اليومي. تُحمَّل الرسائل كمسودات.</div>
-    <div class="actions"><button class="btn w" data-act="seedplan">تحميل الخطة لهذه الرحلة</button></div></div>
+    <div class="actions"><button class="btn w" data-act="seedplan">تحميل الخطة لهذه الرحلة</button></div></div>` : ''}
 
   ${others.length ? `<div class="card"><h3>⧉ النسخ من رحلة سابقة</h3>
     <select id="cp_from">${others.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
@@ -1245,8 +1268,44 @@ const A = {
     if (r && r.missing?.length) toast('بدون رقم جوال (أكمله من دليل الفريق): ' + r.missing.join('، '), true);
   },
   peopleseed: async () => {
-    if (!confirm(`تحميل ${TEAM_DIRECTORY.length} شخصًا من أوراق رحلة رجب الأولى إلى دليل الفريق؟ الموجود يُحدَّث ولا يتكرر.`)) return;
-    act('people_bulk', { rows: TEAM_DIRECTORY }, 'حُمّل دليل الفريق');
+    if (!confirm(`تحميل ${TEAM_DIRECTORY.length} شخصًا من أوراق رحلة رجب الأولى؟ تُضاف الأسماء غير الموجودة فقط، ولا يتغيّر شيء مما عدّلته.`)) return;
+    const r = await act('people_bulk', { rows: TEAM_DIRECTORY, mode: 'seed' });
+    if (r) toast(`أُضيف ${r.added} — والموجود بقي كما عدّلته (${r.kept})`);
+  },
+  exportpeople: () => {
+    const ppl = S.people || [];
+    const rows = [['الاسم', 'الجوال', 'أرقام أخرى', 'الفئة', 'الجنس', 'المهام الدائمة', 'ملاحظات', 'في هذه الرحلة']].concat(ppl.map(p => [p.name, p.phone ? ph(p.phone) : '',
+      extraPhones(p).map(x => `${x.label || 'رقم آخر'}: ${ph(x.phone)}`).join(' ، '), p.category, p.gender === 'f' ? 'امرأة' : 'رجل', p.tasks || '', p.notes || '',
+      S.staff.filter(x => x.person_id === p.id || x.name === p.name).map(x => x.bus_no ? `باص ${x.bus_no} — ${x.role}` : `${x.grp}: ${x.role}`).join(' ، ')]));
+    downloadBlob(csvBlob(rows), `دليل فريق حملة الخلف ${today()}.csv`); toast('نُزّل الملف — يفتح في Excel');
+  },
+  exportstaff: () => {
+    const rows = [['الباص / المجموعة', 'الدور', 'الاسم', 'الجوال', 'أرقام أخرى']].concat(S.staff.slice().sort((a, b) => (a.bus_no ?? 99) - (b.bus_no ?? 99) || a.sort - b.sort).map(x => [x.bus_no ? `باص ${x.bus_no}` : (x.grp || ''), x.role, x.name,
+      staffPhone(x) ? ph(staffPhone(x)) : '', extraPhones(personOf(x)).map(e => ph(e.phone)).join(' ، ')]));
+    downloadBlob(csvBlob(rows), `توزيع ${S.trip.name} ${today()}.csv`); toast('نُزّل الملف — يفتح في Excel');
+  },
+  backupall: async () => {
+    try { const r = await api('backup_all', {}); downloadBlob(new Blob([JSON.stringify(r, null, 1)], { type: 'application/json' }), `نسخة احتياطية - حملة الخلف - ${today()}.json`);
+      toast('نُزّلت النسخة — احفظها في مكان آمن (Drive أو واتساب لنفسك)'); } catch (e) { toast(e.message, true); }
+  },
+  snapmake: async () => { const label = prompt('اسم لنقطة الاستعادة (اختياري):', 'بعد مراجعة الدليل'); if (label === null) return; await act('snapshot_make', { label }, '📸 حُفظت نقطة استعادة'); },
+  snaps: async () => {
+    let r; try { r = await api('snapshot_list', {}); } catch (e) { return toast(e.message, true); }
+    openModal(`<div class="row"><h2>🛟 نقاط الاستعادة</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
+      <div class="muted">كل نقطة تحفظ دليل الفريق كاملًا وتوزيع الطاقم لرحلتها. الاستعادة نفسها تحفظ نقطة قبلها، فيمكن التراجع عنها.</div>
+      <div class="actions"><button class="btn p s" data-act="snapmake">📸 حفظ نقطة الآن</button></div>
+      ${r.list.map(x => `<div class="srow"><div class="sp"><b>${esc(x.label)}</b>${x.auto ? '' : ' <span class="badge b-ok">يدوية</span>'}
+        <div class="muted" style="font-size:12.5px">${esc(fmtDT(x.created_at))} · ${x.people} في الدليل · ${x.staff} في توزيع ${esc(x.trip || '—')}${x.by ? ' · ' + esc(x.by) : ''}</div></div>
+        <button class="btn s" data-act="snapdl" data-id="${x.id}" title="تنزيل">💾</button><button class="btn s w" data-act="snaprestore" data-id="${x.id}" data-trip="${x.trip_id || ''}" data-n="${x.staff}">استعادة</button></div>`).join('') || '<div class="empty">لا توجد نقاط بعد</div>'}`);
+  },
+  snapdl: async el => { try { const r = await api('snapshot_get', { id: +el.dataset.id }); downloadBlob(new Blob([JSON.stringify(r.data, null, 1)], { type: 'application/json' }), `نقطة استعادة ${el.dataset.id}.json`); } catch (e) { toast(e.message, true); } },
+  snaprestore: el => restoreDialog({ id: +el.dataset.id }, +el.dataset.n, el.dataset.trip && +el.dataset.trip !== S.trip.id),
+  dorestore: async el => {
+    const people = $('#rs_people').checked, staff = $('#rs_staff')?.checked || false;
+    if (!people && !staff) return toast('اختر ما تريد استعادته', true);
+    if (!confirm('تأكيد الاستعادة؟ (تُحفظ نقطة قبلها للتراجع)')) return;
+    const r = await act('snapshot_restore', { ...RESTORE_SRC, people, staff });
+    if (r) { closeModal(); toast(`✅ استُعيد${people ? ` الدليل (${r.people})` : ''}${staff ? ` والتوزيع (${r.staff})` : ''}`); }
   },
   personedit: el => {
     const p = el.dataset.id ? S.people.find(x => x.id === +el.dataset.id) : { category: 'إداري باص', gender: 'm' };
@@ -1270,14 +1329,15 @@ const A = {
   },
   persondel: async el => { if (confirm('إزالة هذا الشخص من الدليل؟ (لا يُحذف من توزيع الرحلات السابقة)') && await act('people_delete', { id: +el.dataset.id }, 'أُزيل')) closeModal(); },
   peoplebulk: () => openModal(`<div class="row"><h2>لصق قائمة في دليل الفريق</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
-    <div class="muted">سطر لكل شخص: <b>الاسم | الجوال | الفئة | المهام</b>. الفئات: ${PEOPLE_CATS.join('، ')}. الاسم الموجود يُحدَّث رقمه ومهامه ولا يتكرر.</div>
+    <div class="muted">سطر لكل شخص: <b>الاسم | الجوال | الفئة | المهام</b>. الفئات: ${PEOPLE_CATS.join('، ')}.<br>الاسم الموجود في الدليل <b>لا تتغير بياناته</b>: يُكمَّل الفارغ فقط، والرقم المختلف يُضاف «رقمًا آخر».</div>
     <textarea id="pbulk" style="min-height:220px" placeholder="جاسم الموسى | 0544404050 | إداري باص | تنظيم الحواريات&#10;زكية البخيتان | 0551823474 | كادر نسائي"></textarea>
     <div class="actions"><button class="btn p" data-act="peoplebulksave">إضافة</button></div>`),
   peoplebulksave: async () => {
     const rows = $('#pbulk').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [name, phone, category, tasks] = l.split(/\t|\s*\|\s*/).map(x => (x || '').trim());
       return { name, phone, category: category || 'الإدارة والخدمات', gender: /نسائي|مرشدة|ممرضة/.test(category || '') ? 'f' : 'm', tasks }; }).filter(r => r.name);
     if (!rows.length) return toast('لم أجد أسطرًا صالحة', true);
-    if (await act('people_bulk', { rows }, `أُضيف/حُدّث ${rows.length}`)) closeModal();
+    const r = await act('people_bulk', { rows });
+    if (r) { closeModal(); toast(`أُضيف ${r.added} جديد${r.updated ? ` · ${r.updated} موجود (كُمّلت الحقول الفارغة فقط)` : ''}`); }
   },
   supplyedit: (el, e) => {
     e?.preventDefault();
