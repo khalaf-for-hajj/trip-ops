@@ -194,7 +194,7 @@ async function enterTrip(id) {
 
 // ---------------- التحديث الدوري والتنبيهات ----------------
 // ---------------- الإصدار والتحديث التلقائي ----------------
-const APP_VERSION = '13';
+const APP_VERSION = '14';
 async function checkVersion(auto) {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const { v } = await r.json();
@@ -468,7 +468,7 @@ function taskCard(p, bus, readOnly) {
       return (sf.length ? `<div class="statview"><div class="row"><b>📋 أعداد الباص</b><span class="sp"></span>${readOnly ? '' : '<button class="btn s" data-act="tab" data-tab="mybus">✏️ تعديل في «باصي»</button>'}</div>
         <div class="sv">${sf.map(f => `<div><b>${st[STAT_MAP[f]] ?? '—'}</b>${esc(f)}</div>`).join('')}</div>
         ${sf.some(f => st[STAT_MAP[f]] == null) ? '<div class="muted" style="font-size:12.5px;color:var(--amb)">⚠️ بعض الأعداد لم تُسجّل بعد — سجّلها من «باصي».</div>' : ''}</div>` : '') +
-        (of.length ? `<div class="cf">${of.map(f => `<label>${esc(f)}<input type="number" inputmode="numeric" data-cf="${esc(f)}" value="${esc(vals[f] ?? '')}" ${readOnly ? 'disabled' : ''}></label>`).join('')}</div>` : ''); })() : ''}
+        (of.length ? `<div class="cf">${of.map(f => `<label>${esc(f)}${numPick(`data-cf="${esc(f)}"`, vals[f], 60, readOnly)}</label>`).join('')}</div>` : ''); })() : ''}
     ${readOnly ? '' : `
     <textarea data-note placeholder="ملاحظة (اختياري)" style="min-height:44px;margin-top:10px">${esc(r?.note || '')}</textarea>
     <div class="row" style="margin-top:6px">${st}</div>
@@ -559,7 +559,7 @@ function stopCardAdmin(s, b) {
   return `<div class="card" data-stop="${s.id}">
     ${stopHead(s)}
     <div class="row" style="margin-top:10px;align-items:flex-end">
-      <div style="width:140px"><label class="f" style="margin-top:0">عدد الوجبات</label><input type="number" inputmode="numeric" data-req value="${def}" placeholder="مثال 44"></div>
+      <div style="width:140px"><label class="f" style="margin-top:0">عدد الوجبات</label>${numPick('data-req', def, 120)}</div>
       <button class="btn s ${o.requested != null ? 'on' : ''}" data-act="mealcount" data-s="${s.id}" data-b="${b}" style="margin-bottom:3px">${o.requested != null ? '✓ محفوظ' : 'حفظ العدد'}</button>
       <span class="sp"></span>${o.ready ? '<span class="badge b-ok">✅ الوجبات جاهزة</span>' : '<span class="badge b-gray">⏳ لم تُجهّز بعد</span>'}
     </div>
@@ -568,7 +568,7 @@ function stopCardAdmin(s, b) {
     <div class="chips" style="margin-top:6px">${Object.entries(ETA).map(([k, t]) => `<button class="chip tapb ${o.eta === k ? 'on' : ''}" data-act="mealeta" data-eta="${k}" data-s="${s.id}" data-b="${b}">${t}</button>`).join('')}</div>
     ${o.eta_at ? `<div class="muted" style="margin-top:4px">آخر تحديث: ${ETA[o.eta] || ''} · ${ago(o.eta_at)}</div>` : ''}
     <div class="row" style="margin-top:12px;align-items:flex-end">
-      <div style="width:140px"><label class="f" style="margin-top:0">المستلَم فعليًا</label><input type="number" inputmode="numeric" data-del value="${o.delivered ?? ''}"></div>
+      <div style="width:140px"><label class="f" style="margin-top:0">المستلَم فعليًا</label>${numPick('data-del', o.delivered, 120)}</div>
       <button class="btn ${o.delivered != null ? 'on' : 'p'} s" data-act="mealrecv" data-s="${s.id}" data-b="${b}" style="margin-bottom:3px">✅ تأكيد الاستلام</button>
     </div>
     <input type="text" data-dnote placeholder="ملاحظة على الاستلام (اختياري)" value="${esc(o.note || '')}" style="margin-top:8px">
@@ -596,13 +596,19 @@ function statEffects(b) {
   const sup = auto.slice(0, 6).map(i => `${esc(i.name)}: <b>${esc(expectedQty(i, b))}</b>`).join(' · ');
   return meals || sup ? `<div class="effects">🔄 يتحدّث تلقائيًا: ${[meals, sup].filter(Boolean).join(' · ')}${auto.length > 7 ? ` · و${auto.length - 6} بنود أخرى في العهدة` : auto.length === 7 ? ' · وبند آخر في العهدة' : ''}</div>` : '';
 }
+// اختيار الأرقام بعجلة الجوال (في الآيفون تظهر عجلة الأرقام) بدل الكتابة
+function numPick(attrs, val, max, dis) {
+  const v = val === null || val === undefined || val === '' ? '' : +val, top = Math.max(max, v === '' ? 0 : v);
+  return `<select class="np" ${attrs} ${dis ? 'disabled' : ''}><option value="" ${v === '' ? 'selected' : ''}>—</option>${Array.from({ length: top + 1 }, (_, i) => `<option ${i === v ? 'selected' : ''}>${i}</option>`).join('')}</select>`;
+}
+const BS_MAX = { men: 80, women: 80, staff_m: 15, staff_w: 15, drivers: 5 };
 function busStatsForm(b, compact) {
   const s = stat(b);
-  const f = (k, t) => `<label>${compact ? t.replace('كادر ', 'ك.') : t}<input type="number" inputmode="numeric" data-bs="${k}" value="${s[k] ?? ''}"></label>`;
+  const f = (k, t) => `<label>${compact ? t.replace('كادر ', 'ك.') : t}${numPick(`data-bs="${k}"`, s[k], BS_MAX[k])}</label>`;
   return `<div class="card" data-bstat="${b}">
     ${compact ? `<div class="row"><b>باص ${b}</b> <span class="muted">${esc(adminOf(b))}</span><span class="sp"></span>${isSup() && buses().length > 1 ? `<button class="btn s r" data-act="busdel" data-b="${b}" title="حذف الباص">🗑️</button>` : ''}</div>` : '<h3>📋 بيانات الباص</h3>'}
     <div class="cf ${compact ? 'cf5' : ''}">${f('men', 'رجال')}${f('women', 'نساء')}${f('staff_m', 'كادر رجال')}${f('staff_w', 'كادر نساء')}${f('drivers', 'سواقين')}</div>
-    <div class="row" style="margin-top:8px"><span class="muted">المجموع: <b>${(s.men || 0) + (s.women || 0) + (s.staff_m || 0) + (s.staff_w || 0)}</b> + ${s.drivers || 0} سواقين${s.updated_at ? ' · ' + ago(s.updated_at) : ''}</span><span class="sp"></span>
+    <div class="row" style="margin-top:8px"><span class="muted">المجموع: <b class="bstot">${(s.men || 0) + (s.women || 0) + (s.staff_m || 0) + (s.staff_w || 0)}</b> + <span class="bsdrv">${s.drivers || 0}</span> سواقين${s.updated_at ? ' · ' + ago(s.updated_at) : ''}</span><span class="sp"></span>
     <button class="btn s p" data-act="bstatsave" data-b="${b}">حفظ</button></div>${statEffects(b)}</div>`;
 }
 function suppliesForBus(b, editable) {
@@ -672,7 +678,7 @@ function reportForm() {
   return `<div class="card">
     <div class="chips" id="ritems">${REPORT_ITEMS.map(x => `<button class="chip" data-act="ritem" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
     <label class="f">البند</label><input type="text" id="ritem" placeholder="مثال: وشاح نسائي">
-    <div class="row"><div style="width:120px"><label class="f">العدد</label><input type="number" id="rqty" inputmode="numeric"></div>
+    <div class="row"><div style="width:120px"><label class="f">العدد</label>${numPick('id="rqty"', '', 60)}</div>
     <div class="sp"><label class="f">تفاصيل</label><input type="text" id="rnote" placeholder="للمرشدة والكادرة…"></div></div>
     <div class="actions"><button class="btn p" data-act="report">إرسال البلاغ</button></div></div>`;
 }
@@ -1099,6 +1105,13 @@ const phoneRow = x => { const l = x.label || 'رقم آخر', opts = PHONE_LABEL
 const today = () => new Date().toISOString().slice(0, 10);
 const csvBlob = rows => new Blob(['\ufeff' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
 let RESTORE_SRC = null, LIB = [];
+// تحديث المجموع مباشرة عند تحريك الأرقام، وتنبيه بأن هناك تغييرًا لم يُحفظ
+document.addEventListener('change', e => {
+  const sel = e.target.closest('select[data-bs]'); if (!sel) return;
+  const c = sel.closest('[data-bstat]'), v = k => +($(`[data-bs=${k}]`, c).value || 0);
+  $('.bstot', c).textContent = v('men') + v('women') + v('staff_m') + v('staff_w'); $('.bsdrv', c).textContent = v('drivers');
+  const btn = $('[data-act=bstatsave]', c); btn.textContent = '💾 حفظ التغيير'; btn.classList.add('dirty');
+});
 // رفع تصميم اللجنة الإعلامية مباشرة على المنشور
 document.addEventListener('change', async e => {
   const inp = e.target.closest('input[data-upfor]'); if (!inp || !inp.files.length) return;
