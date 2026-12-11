@@ -448,7 +448,8 @@ function taskCard(p, bus, readOnly) {
     ${p.template ? `<img class="cardimg" data-card="${p.id}" alt="">` : ''}
     ${linkBtn(p)}${filesHTML(p.files)}
     ${cl.length ? `<div style="margin-top:8px">${cl.map((c, i) => `<label class="ck"><input type="checkbox" data-ck="${i}" ${checks.has(i) ? 'checked' : ''} ${readOnly ? 'disabled' : ''}><span>${esc(c)}</span></label>`).join('')}</div>` : ''}
-    ${cf.length ? `<div class="cf">${cf.map(f => `<label>${esc(f)}<input type="number" inputmode="numeric" data-cf="${esc(f)}" value="${esc(vals[f] ?? (STAT_MAP[f] ? stat(bus)[STAT_MAP[f]] ?? '' : ''))}" ${readOnly ? 'disabled' : ''}></label>`).join('')}</div>` : ''}
+    ${cf.length ? `<div class="cf">${cf.map(f => `<label>${esc(f)}${STAT_MAP[f] ? ' 🔗' : ''}<input type="number" inputmode="numeric" data-cf="${esc(f)}" value="${esc(STAT_MAP[f] ? (stat(bus)[STAT_MAP[f]] ?? vals[f] ?? '') : (vals[f] ?? ''))}" ${readOnly ? 'disabled' : ''}></label>`).join('')}</div>
+      ${cf.some(f => STAT_MAP[f]) ? '<div class="muted" style="font-size:12.5px">🔗 مرتبطة ببيانات الباص: تعديلها هنا أو في «باصي» يحدّث الاثنين معًا.</div>' : ''}` : ''}
     ${readOnly ? '' : `
     <textarea data-note placeholder="ملاحظة (اختياري)" style="min-height:44px;margin-top:10px">${esc(r?.note || '')}</textarea>
     <div class="row" style="margin-top:6px">${st}</div>
@@ -1179,7 +1180,7 @@ const A = {
     if (st === 'issue' && !note.trim()) { toast('اكتب الملاحظة أولًا', true); $('[data-note]', card)?.focus(); return; }
     // الأعداد المعروفة تُحفظ في بيانات الباص
     const bs = {}; Object.entries(STAT_MAP).forEach(([lab, k]) => { if (vals[lab] !== undefined) bs[k] = vals[lab]; });
-    if (st !== 'clear' && Object.keys(bs).length) { try { await api('bus_stats_save', Object.assign({}, stat(myBus()), bs)); } catch (e) {} }
+    if (st !== 'clear' && Object.keys(bs).length) { try { await api('bus_stats_save', Object.assign({}, stat(myBus()), bs, { bus_no: myBus() })); } catch (e) {} }
     act('respond', { post_id: id, status: st, checks, vals, note }, st === 'clear' ? 'تم التراجع' : st === 'issue' ? 'أُرسلت الملاحظة للمشرف' : 'تم ✅');
   },
   pubmark: el => {
