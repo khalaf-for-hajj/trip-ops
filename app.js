@@ -112,9 +112,9 @@ async function act(action, data, okMsg) {
 
 // ---------------- الدخول والرحلات ----------------
 let LOGO_OK = null;
-function logoHTML() {
+function logoHTML(white) {
   if (LOGO_OK === false) return 'الخلف';
-  return `<img src="${BRAND.logo}" alt="" onload="LOGO_OK=true" onerror="LOGO_OK=false;this.replaceWith(document.createTextNode('الخلف'))">`;
+  return `<img src="${white ? BRAND.logoWhite : BRAND.logo}" alt="حملة الخلف" onload="LOGO_OK=true" onerror="LOGO_OK=false;this.replaceWith(document.createTextNode('الخلف'))">`;
 }
 function showLogin(needPin, phone) {
   stopPoll();
@@ -160,7 +160,7 @@ async function chooseTrip(forcePick) {
   if (!forcePick && active.length === 1 && !GLOBAL_SUP) return enterTrip(active[0].id);
   stopPoll();
   $('#nav').classList.add('hide'); $('#hdr').classList.remove('hide');
-  $('#hlogo').innerHTML = logoHTML();
+  $('#hlogo').innerHTML = logoHTML(true);
   $('#htrip').textContent = 'اختر الرحلة'; $('#hme').textContent = '';
   $('#main').innerHTML = `
     <div class="sec"><h2>الرحلات</h2></div>
@@ -184,8 +184,11 @@ async function enterTrip(id) {
 function startPoll() { stopPoll(); pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, (CONFIG.POLL_SECONDS || 15) * 1000); }
 function stopPoll() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S) refresh(); });
+let lastTouch = 0;
+['pointerdown', 'touchstart'].forEach(t => document.addEventListener(t, () => { lastTouch = Date.now(); }, { passive: true, capture: true }));
 function busy() {
   if ($('#modal').classList.contains('open')) return true;
+  if (Date.now() - lastTouch < 2500) return true;
   const a = document.activeElement;
   return a && $('#main').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== 'checkbox';
 }
@@ -203,7 +206,9 @@ async function refresh(force) {
   if (force || !busy()) { pendingRender = false; $('#pending').style.display = 'none'; render(); }
   else { pendingRender = true; $('#pending').style.display = 'block'; }
 }
-document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && !busy()) { pendingRender = false; $('#pending').style.display = 'none'; render(); } }, 300));
+const flushPending = () => { if (pendingRender && !busy()) { pendingRender = false; $('#pending').style.display = 'none'; render(); } };
+document.addEventListener('focusout', () => setTimeout(flushPending, 300));
+setInterval(flushPending, 1500);
 
 function detectNew(prev, cur) {
   const msgs = [], r = cur.me.role;
@@ -268,13 +273,14 @@ function badgeCount(tab) {
 function render() {
   if (!S) return;
   $('#hdr').classList.remove('hide');
-  $('#hlogo').innerHTML = logoHTML();
+  $('#hlogo').innerHTML = logoHTML(true);
   $('#htrip').textContent = S.trip.name;
   $('#hme').textContent = `${S.me.name} · ${ROLES[S.me.role]}${S.me.role === 'admin' ? ' · باص ' + S.me.bus_no : ''}`;
   const tabs = tabsFor(role());
   if (!tabs.find(t => t[0] === TAB)) TAB = tabs[0][0];
   const nav = $('#nav'); nav.classList.remove('hide');
-  nav.innerHTML = tabs.map(([k, i, t]) => { const n = badgeCount(k); return `<button data-act="tab" data-tab="${k}" class="${k === TAB ? 'on' : ''}"><span class="ic">${i}</span>${t}${n ? `<span class="dot">${n}</span>` : ''}</button>`; }).join('');
+  const navHTML = tabs.map(([k, i, t]) => { const n = badgeCount(k); return `<button type="button" data-tab="${k}" class="${k === TAB ? 'on' : ''}"><span class="ic">${i}</span>${t}${n ? `<span class="dot">${n}</span>` : ''}</button>`; }).join('');
+  if (nav._html !== navHTML) { nav.innerHTML = navHTML; nav._html = navHTML; }
   const views = { dash: vDash, posts: vPosts, tasks: vTasks, publish: vPublish, road: vRoad, meals: vMeals, report: vReport, info: vInfo, settings: vSettings, org: vOrg, mybus: vMyBus };
   const y = window.scrollY;
   $('#main').innerHTML = (views[TAB] || vDash)();
@@ -489,7 +495,8 @@ function vRoad() {
   const mine = S.events.filter(e => e.bus_no === b).slice(0, 10);
   return `${pick}
     <div class="sec"><h2>🚌 حالة الباص ${b}</h2></div>
-    <div class="grid">${EVENTS.map(e => `<div class="ev" data-act="event" data-k="${e.k}" data-b="${b}"><span class="i">${e.i}</span>${e.t}</div>`).join('')}</div>
+    <div class="grid">${EVENTS.map(e => { const last = S.events.find(x => x.bus_no === b && x.kind === e.k);
+      return `<button type="button" class="ev ${last ? 'did' : ''}" data-act="event" data-k="${e.k}" data-b="${b}"><span class="i">${e.i}</span>${e.t}${last ? `<small>✓ ${fmtT(last.created_at)}</small>` : ''}</button>`; }).join('')}</div>
     <div class="card feed" style="margin-top:12px">${mine.map(e => `<div>${EV_LABEL[e.kind] || esc(e.kind)} ${e.stop_id ? '· ' + esc(stopById(e.stop_id)?.name || '') : ''} ${e.note ? '— ' + esc(e.note) : ''} <span class="muted">· ${ago(e.created_at)}</span>${isSup() ? ` <a href="#" data-act="evdel" data-id="${e.id}" class="muted">حذف</a>` : ''}</div>`).join('') || '<div class="muted">لم يُسجّل شيء بعد</div>'}</div>
     <div class="sec"><h2>🍽️ محطات الوجبات</h2></div>
     ${S.stops.map(s => stopCardAdmin(s, b)).join('') || '<div class="empty">لم يضف المشرف محطات وجبات بعد</div>'}`;
@@ -1044,10 +1051,19 @@ const A = {
     try { if (!(await shareFiles([file]))) downloadBlob(file, file.name); } catch (e) { downloadBlob(file, file.name); }
   },
   roadbus: el => { roadBus = +el.dataset.b; render(); },
-  event: el => {
-    const k = el.dataset.k; let note = '';
+  event: async el => {
+    if (el.classList.contains('sending')) return;
+    const k = el.dataset.k, b = +el.dataset.b, label = EVENTS.find(e => e.k === k)?.t; let note = '';
+    const last = S.events.find(x => x.bus_no === b && x.kind === k);
+    if (last && k !== 'delay' && Date.now() - new Date(last.created_at) < 30 * 60000 && !confirm(`سجّلت «${label}» ${ago(last.created_at)}. تسجيلها مرة أخرى؟`)) return;
     if (k === 'delay') { note = prompt('اكتب سبب العطل أو التأخير ومدته المتوقعة:') || ''; if (!note) return; }
-    act('event', { kind: k, note, bus_no: +el.dataset.b }, `سُجّل: ${EVENTS.find(e => e.k === k)?.t}`);
+    el.classList.add('sending'); el.disabled = true;
+    const small = el.querySelector('small') || el.appendChild(document.createElement('small'));
+    small.textContent = '⏳ جارٍ التسجيل…';
+    if (navigator.vibrate) navigator.vibrate(30);
+    const ok = await act('event', { kind: k, note, bus_no: b });
+    if (ok) { toast(`✅ سُجّل: ${label}`); if (navigator.vibrate) navigator.vibrate([40, 60, 40]); }
+    else { el.classList.remove('sending'); el.disabled = false; small.textContent = '⚠️ لم يُسجّل، حاول مرة أخرى'; }
   },
   evdel: (el, e) => { e.preventDefault(); act('event_delete', { id: +el.dataset.id }, 'حُذف'); },
   mealcount: el => { const c = el.closest('[data-stop]'); act('meal_count', { stop_id: +el.dataset.s, requested: $('[data-req]', c).value, bus_no: +el.dataset.b }, 'حُفظ العدد'); },
@@ -1242,6 +1258,18 @@ const A = {
   },
   stopdel: el => { if (confirm('حذف المحطة وكل بياناتها؟')) act('stop_delete', { id: +el.dataset.id }, 'حُذفت'); }
 };
+
+// الشريط السفلي: الانتقال من أول لمسة
+let navDown = null;
+$('#nav').addEventListener('pointerdown', e => { navDown = e.target.closest('button[data-tab]'); });
+$('#nav').addEventListener('pointerup', e => {
+  const b = e.target.closest('button[data-tab]');
+  if (b && b === navDown) { e.preventDefault(); if (TAB !== b.dataset.tab) { TAB = b.dataset.tab; render(); window.scrollTo(0, 0); } }
+  navDown = null;
+});
+$('#nav').addEventListener('click', e => e.preventDefault());
+// إحساس بالضغط على كل الأزرار
+document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-act],.btn,.chip,nav button'); if (b) { b.classList.add('pressing'); setTimeout(() => b.classList.remove('pressing'), 220); } }, { passive: true });
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
