@@ -193,6 +193,21 @@ async function enterTrip(id) {
 }
 
 // ---------------- التحديث الدوري والتنبيهات ----------------
+// ---------------- الإصدار والتحديث التلقائي ----------------
+const APP_VERSION = '12';
+async function checkVersion(auto) {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const { v } = await r.json();
+    if (v && v !== APP_VERSION) {
+      const go = () => { const u = new URL(location.href); u.searchParams.set('v', v); location.replace(u.href); };
+      // أول تشغيل: انتقال مباشر للإصدار الجديد. أثناء الاستخدام: شريط تنبيه حتى لا يضيع ما يكتبه
+      if (auto && new URL(location.href).searchParams.get('v') !== v && !document.querySelector('#modal.open')) return go();
+      const b = $('#updbar'); b.style.display = 'block'; b.onclick = go;
+    }
+  } catch (e) {}
+}
+checkVersion(true); setInterval(() => checkVersion(false), 3 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(false); });
 function startPoll() { stopPoll(); pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, (CONFIG.POLL_SECONDS || 15) * 1000); }
 function stopPoll() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S) refresh(); });
@@ -256,7 +271,8 @@ function dueReminders() {
     });
 }
 let swReg = null;
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => swReg = r).catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { swReg = r; r.update().catch(() => {}); }).catch(() => {});
+
 function notify(body) {
   if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
   const opt = { body, icon: 'icon-192.png', badge: 'icon-192.png', lang: 'ar', dir: 'rtl' };
@@ -295,7 +311,7 @@ function render() {
   if (nav._html !== navHTML) { nav.innerHTML = navHTML; nav._html = navHTML; }
   const views = { dash: vDash, posts: vPosts, tasks: vTasks, publish: vPublish, road: vRoad, meals: vMeals, report: vReport, info: vInfo, settings: vSettings, org: vOrg, mybus: vMyBus };
   const y = window.scrollY;
-  $('#main').innerHTML = (views[TAB] || vDash)();
+  $('#main').innerHTML = (views[TAB] || vDash)() + `<div class="muted" style="text-align:center;font-size:11.5px;margin-top:18px">الإصدار ${APP_VERSION}</div>`;
   window.scrollTo(0, y);
   hydrate();
 }
