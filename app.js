@@ -448,8 +448,11 @@ function taskCard(p, bus, readOnly) {
     ${p.template ? `<img class="cardimg" data-card="${p.id}" alt="">` : ''}
     ${linkBtn(p)}${filesHTML(p.files)}
     ${cl.length ? `<div style="margin-top:8px">${cl.map((c, i) => `<label class="ck"><input type="checkbox" data-ck="${i}" ${checks.has(i) ? 'checked' : ''} ${readOnly ? 'disabled' : ''}><span>${esc(c)}</span></label>`).join('')}</div>` : ''}
-    ${cf.length ? `<div class="cf">${cf.map(f => `<label>${esc(f)}${STAT_MAP[f] ? ' 🔗' : ''}<input type="number" inputmode="numeric" data-cf="${esc(f)}" value="${esc(STAT_MAP[f] ? (stat(bus)[STAT_MAP[f]] ?? vals[f] ?? '') : (vals[f] ?? ''))}" ${readOnly ? 'disabled' : ''}></label>`).join('')}</div>
-      ${cf.some(f => STAT_MAP[f]) ? '<div class="muted" style="font-size:12.5px">🔗 مرتبطة ببيانات الباص: تعديلها هنا أو في «باصي» يحدّث الاثنين معًا.</div>' : ''}` : ''}
+    ${cf.length ? (() => { const sf = cf.filter(f => STAT_MAP[f]), of = cf.filter(f => !STAT_MAP[f]), st = stat(bus);
+      return (sf.length ? `<div class="statview"><div class="row"><b>📋 أعداد الباص</b><span class="sp"></span>${readOnly ? '' : '<button class="btn s" data-act="tab" data-tab="mybus">✏️ تعديل في «باصي»</button>'}</div>
+        <div class="sv">${sf.map(f => `<div><b>${st[STAT_MAP[f]] ?? '—'}</b>${esc(f)}</div>`).join('')}</div>
+        ${sf.some(f => st[STAT_MAP[f]] == null) ? '<div class="muted" style="font-size:12.5px;color:var(--amb)">⚠️ بعض الأعداد لم تُسجّل بعد — سجّلها من «باصي».</div>' : ''}</div>` : '') +
+        (of.length ? `<div class="cf">${of.map(f => `<label>${esc(f)}<input type="number" inputmode="numeric" data-cf="${esc(f)}" value="${esc(vals[f] ?? '')}" ${readOnly ? 'disabled' : ''}></label>`).join('')}</div>` : ''); })() : ''}
     ${readOnly ? '' : `
     <textarea data-note placeholder="ملاحظة (اختياري)" style="min-height:44px;margin-top:10px">${esc(r?.note || '')}</textarea>
     <div class="row" style="margin-top:6px">${st}</div>
@@ -671,6 +674,34 @@ function vReport() { return (role() === 'meals' ? `<div class="sec"><h2>⚠️ �
 // =====================================================================
 //  المرجع (للجميع): البرنامج، الطاقم، المعلومات، الفريق
 // =====================================================================
+// اختيار اليوم والوقت من قوائم
+const WEEKDAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
+function tripDays() {
+  const t = S.trip || {}, out = [];
+  if (t.start_date) {
+    const a = new Date(t.start_date + 'T12:00'), b = new Date((t.end_date || t.start_date) + 'T12:00');
+    for (let d = new Date(a), i = 0; d <= b && i < 14; d.setDate(d.getDate() + 1), i++) out.push(WEEKDAYS[(d.getDay() + 1) % 7]);
+  }
+  return out;
+}
+function daySelect(id, cur) {
+  const opts = [...new Set([...programDays(), ...tripDays(), ...WEEKDAYS, ...(cur ? [cur] : [])])];
+  return `<select id="${id}" data-daysel><option value="">— اختر —</option>${opts.map(o => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__new">✏️ يوم آخر…</option></select>`;
+}
+function timeSelect(id, cur) {
+  const m = String(cur || '').match(/(\d{1,2})[:.](\d{2})\s*(ص|م)?/), h = m ? +m[1] : '', mi = m ? m[2] : '00', per = m ? (m[3] || (h >= 12 ? 'م' : 'ص')) : 'م';
+  const h12 = h === '' ? '' : ((h % 12) || 12), mins = [...new Set(['00', '15', '30', '45', mi])].sort();
+  return `<div class="row tsel" id="${id}"><select data-t="h"><option value="">الساعة</option>${Array.from({ length: 12 }, (_, i) => i + 1).map(x => `<option ${x === h12 ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <b>:</b><select data-t="m">${mins.map(x => `<option ${x === mi ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <select data-t="p"><option value="ص" ${per === 'ص' ? 'selected' : ''}>صباحًا</option><option value="م" ${per === 'م' ? 'selected' : ''}>مساءً</option></select></div>`;
+}
+function timeValue(id) { const w = $('#' + id); const h = $('[data-t=h]', w).value; return h ? `${h}:${$('[data-t=m]', w).value} ${$('[data-t=p]', w).value}` : ''; }
+document.addEventListener('change', e => {
+  const sel = e.target.closest('select[data-daysel]'); if (!sel || sel.value !== '__new') return;
+  const v = (prompt('اكتب اليوم (مثال: يوم العودة، الخميس 5 رجب):') || '').trim();
+  if (!v) { sel.value = ''; return; }
+  const o = document.createElement('option'); o.textContent = v; sel.insertBefore(o, sel.options[1]); sel.value = v;
+});
 function programDays() { const d = []; S.program.forEach(r => { if (!d.includes(r.day_label)) d.push(r.day_label); }); return d; }
 function programTable(day, aud, editable) {
   const rows = programRows(day, aud);
@@ -1178,9 +1209,8 @@ const A = {
     const p = S.posts.find(x => x.id === id);
     if (st === 'done' && p.checklist?.length && checks.length < p.checklist.length && !confirm('لم تؤشّر على كل البنود. تأكيد الإنجاز؟')) return;
     if (st === 'issue' && !note.trim()) { toast('اكتب الملاحظة أولًا', true); $('[data-note]', card)?.focus(); return; }
-    // الأعداد المعروفة تُحفظ في بيانات الباص
-    const bs = {}; Object.entries(STAT_MAP).forEach(([lab, k]) => { if (vals[lab] !== undefined) bs[k] = vals[lab]; });
-    if (st !== 'clear' && Object.keys(bs).length) { try { await api('bus_stats_save', Object.assign({}, stat(myBus()), bs, { bus_no: myBus() })); } catch (e) {} }
+    // أعداد الباص تُعدّل من «باصي» فقط، وتُرفق بالرد كما هي
+    (p.count_fields || []).forEach(f => { const k = STAT_MAP[f]; if (k && stat(myBus())[k] != null) vals[f] = stat(myBus())[k]; });
     act('respond', { post_id: id, status: st, checks, vals, note }, st === 'clear' ? 'تم التراجع' : st === 'issue' ? 'أُرسلت الملاحظة للمشرف' : 'تم ✅');
   },
   pubmark: el => {
@@ -1522,7 +1552,8 @@ const A = {
     openModal(`<div class="row"><h2>${s.id ? 'تعديل' : 'إضافة'} محطة وجبات</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
       ${field('اسم المطعم / المحطة', 's_name', s.name, 'text', 'placeholder="مطعم المكي — الرياض"')}
       <div class="row"><div class="sp"><label class="f">الوجبة</label><select id="s_meal">${['فطور', 'غداء', 'عشاء', 'ضيافة'].map(m => `<option ${s.meal === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
-      <div class="sp">${field('اليوم', 's_day', s.day_label, 'text', 'placeholder="الخميس"')}</div><div class="sp">${field('الوقت المتوقع', 's_time', s.planned_time, 'text', 'placeholder="1:30 م"')}</div></div>
+      <div class="sp"><label class="f">اليوم</label>${daySelect('s_day', s.day_label)}</div></div>
+      <label class="f">الوقت المتوقع</label>${timeSelect('s_time', s.planned_time)}
       ${field('رابط الموقع', 's_map', s.map_url, 'url')}
       <div class="row"><div class="sp">${field('المسؤول بالمطعم', 's_cname', s.contact_name)}</div><div class="sp">${field('جواله', 's_cphone', s.contact_phone, 'tel', 'dir="ltr"')}</div></div>
       ${field('الترتيب', 's_sort', s.sort || 0, 'number')}
@@ -1530,7 +1561,7 @@ const A = {
   },
   stopsave: async el => {
     if (!$('#s_name').value.trim()) return toast('اكتب اسم المحطة', true);
-    if (await act('stop_save', { id: el.dataset.id || null, name: $('#s_name').value, meal: $('#s_meal').value, day_label: $('#s_day').value, planned_time: $('#s_time').value, map_url: $('#s_map').value, contact_name: $('#s_cname').value, contact_phone: $('#s_cphone').value, sort: $('#s_sort').value }, 'حُفظت')) closeModal();
+    if (await act('stop_save', { id: el.dataset.id || null, name: $('#s_name').value, meal: $('#s_meal').value, day_label: $('#s_day').value, planned_time: timeValue('s_time'), map_url: $('#s_map').value, contact_name: $('#s_cname').value, contact_phone: $('#s_cphone').value, sort: $('#s_sort').value }, 'حُفظت')) closeModal();
   },
   stopdel: el => { if (confirm('حذف المحطة وكل بياناتها؟')) act('stop_delete', { id: +el.dataset.id }, 'حُذفت'); }
 };
