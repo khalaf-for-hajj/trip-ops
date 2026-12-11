@@ -36,7 +36,7 @@ const STAT_MAP = { 'رجال': 'men', 'نساء': 'women', 'كادر رجال': 
 const REPORT_ITEMS = ['وشاح', 'هدية', 'وجبات', 'ماء / ثلج', 'أجهزة تواصل', 'ضيافة', 'عطل بالباص', 'أخرى'];
 const STAFF_ROLES = ['سير الرحلة', 'الإداري', 'المرشد / الشيخ', 'الكادر الرجالي', 'الكادر النسائي', 'المرشدة', 'مشرفة / ممرضة'];
 const SERVICES = ['التفويج', 'المطبخ', 'بوفيه 24', 'الصوتيات', 'إدارة الكوادر', 'الإدارة', 'الإعلامية', 'الضيوف', 'المسائل الفقهية', 'المشتريات', 'التنسيق مع النساء'];
-const QTY_MODES = { fixed: 'عدد ثابت', pilgrims: 'بعدد المعتمرين', women: 'بعدد المعتمرات', men: 'بعدد الرجال', none: 'بدون عدد' };
+const QTY_MODES = { fixed: 'عدد ثابت', pilgrims: 'بعدد المعتمرين', women: 'بعدد المعتمرات', men: 'بعدد الرجال المعتمرين', all: 'بعدد الجميع (مع الكادر والسواقين)', people: 'بعدد المعتمرين والكادر', women_all: 'بعدد النساء مع الكادر النسائي', men_all: 'بعدد الرجال مع الكادر الرجالي', staff: 'بعدد الكادر', none: 'بدون عدد' };
 const PREP_ST = { doing: ['تحت التجهيز', 'b-amb'], done: ['تم الانتهاء', 'b-ok'], cancel: ['ملغية', 'b-gray'] };
 const ERR = { not_found: 'الرقم غير مسجّل. تواصل مع المشرف لإضافتك.', bad_phone: 'اكتب رقم الجوال كاملًا', bad_pin: 'الرمز السري غير صحيح',
   forbidden: 'لا تملك صلاحية لهذا الإجراء', no_trip: 'اختر الرحلة أولًا', unknown_action: 'إجراء غير معروف', too_big: 'الملف كبير جدًا (الحد 8 ميجابايت)' };
@@ -86,10 +86,11 @@ const buses = () => Array.from({ length: S?.trip?.bus_count || 0 }, (_, i) => i 
 const resp = (pid, bus) => S.responses.find(r => r.post_id === pid && r.bus_no === bus);
 const postBuses = p => (p.buses && p.buses.length) ? p.buses : buses();
 const isDone = (p, b) => { const r = resp(p.id, b); return p.kind === 'publish' ? r?.status === 'done' : !!r && r.status !== 'issue'; };
-const adminOf = b => S.members.filter(m => m.role === 'admin' && m.bus_no === b).map(m => m.name).join('، ');
+const adminOf = b => [...new Set(S.members.filter(m => m.role === 'admin' && m.bus_no === b).map(m => m.name))].join('، ');
 const stopById = id => S.stops.find(s => s.id === id);
 const order = (sid, b) => S.orders.find(o => o.stop_id === sid && o.bus_no === b);
 const stat = b => S.bus_stats.find(x => x.bus_no === b) || {};
+const busTotal = b => { const s = stat(b); return (s.men || 0) + (s.women || 0) + (s.staff_m || 0) + (s.staff_w || 0) + (s.drivers || 0); };
 const pilgrims = b => { const s = stat(b); return (s.men || 0) + (s.women || 0); };
 const check = (item, b) => S.supply_checks.find(c => c.item_id === item && c.bus_no === b);
 const phaseOf = p => p.phase || 'بدون مرحلة';
@@ -520,7 +521,7 @@ function stopHead(s) {
 function stopCardAdmin(s, b) {
   const o = order(s.id, b) || {};
   const mism = o.delivered != null && o.requested != null && o.delivered !== o.requested;
-  const def = o.requested ?? (pilgrims(b) ? pilgrims(b) + (stat(b).staff_m || 0) + (stat(b).staff_w || 0) + (stat(b).drivers || 0) : '');
+  const def = o.requested ?? (busTotal(b) || '');
   return `<div class="card" data-stop="${s.id}">
     ${stopHead(s)}
     <div class="row" style="margin-top:10px;align-items:flex-end">
@@ -528,7 +529,7 @@ function stopCardAdmin(s, b) {
       <button class="btn s ${o.requested != null ? 'on' : ''}" data-act="mealcount" data-s="${s.id}" data-b="${b}" style="margin-bottom:3px">${o.requested != null ? '✓ محفوظ' : 'حفظ العدد'}</button>
       <span class="sp"></span>${o.ready ? '<span class="badge b-ok">✅ الوجبات جاهزة</span>' : '<span class="badge b-gray">⏳ لم تُجهّز بعد</span>'}
     </div>
-    ${o.requested == null && def ? '<div class="muted" style="margin-top:4px">العدد المقترح من بيانات الباص شاملًا الكادر والسواقين — راجعه ثم احفظ.</div>' : ''}
+    ${o.requested == null && def ? '<div class="muted" style="margin-top:4px">العدد المقترح من بيانات الباص شاملًا الكادر والسواقين — راجعه ثم احفظ.</div>' : o.requested != null && o.delivered == null && o.requested === busTotal(b) ? '<div class="muted" style="margin-top:4px">🔄 يتحدّث تلقائيًا إذا غيّرت أعداد الباص. إذا كتبت عددًا مختلفًا يبقى كما كتبته.</div>' : ''}
     <div class="muted" style="margin-top:10px">أبلغ فريق الوجبات بموعد الوصول:</div>
     <div class="chips" style="margin-top:6px">${Object.entries(ETA).map(([k, t]) => `<button class="chip tapb ${o.eta === k ? 'on' : ''}" data-act="mealeta" data-eta="${k}" data-s="${s.id}" data-b="${b}">${t}</button>`).join('')}</div>
     ${o.eta_at ? `<div class="muted" style="margin-top:4px">آخر تحديث: ${ETA[o.eta] || ''} · ${ago(o.eta_at)}</div>` : ''}
@@ -545,12 +546,21 @@ function stopCardAdmin(s, b) {
 //  الإداري: باصي (البيانات، الأيقونات، الطاقم، العهدة، البلاغات)
 // =====================================================================
 function expectedQty(item, b) {
-  const s = stat(b);
-  if (item.qty_mode === 'pilgrims') return pilgrims(b) ? String(pilgrims(b)) : 'بعدد المعتمرين';
-  if (item.qty_mode === 'women') return s.women != null ? String(s.women) : 'بعدد المعتمرات';
-  if (item.qty_mode === 'men') return s.men != null ? String(s.men) : 'بعدد الرجال';
+  const s = stat(b), has = k => s[k] != null, n = (...ks) => ks.reduce((a, k) => a + (s[k] || 0), 0);
+  const m = { pilgrims: [['men', 'women'], 'بعدد المعتمرين'], women: [['women'], 'بعدد المعتمرات'], men: [['men'], 'بعدد الرجال'],
+    all: [['men', 'women', 'staff_m', 'staff_w', 'drivers'], 'بعدد الجميع'], people: [['men', 'women', 'staff_m', 'staff_w'], 'بعدد المعتمرين والكادر'],
+    women_all: [['women', 'staff_w'], 'بعدد النساء'], men_all: [['men', 'staff_m'], 'بعدد الرجال'], staff: [['staff_m', 'staff_w'], 'بعدد الكادر'] }[item.qty_mode];
+  if (m) return m[0].some(has) ? String(n(...m[0])) : m[1];
   if (item.qty_mode === 'none') return '—';
   return item.qty || '—';
+}
+// ما يتأثر بأعداد الباص: يظهر تحت نموذج الأعداد
+function statEffects(b) {
+  const auto = S.supplies.filter(i => QTY_MODES[i.qty_mode] && !['fixed', 'none'].includes(i.qty_mode));
+  if (!busTotal(b)) return '';
+  const meals = S.stops.length ? `🍽️ وجبات الطريق: <b>${busTotal(b)}</b> لكل محطة (${S.stops.length})` : '';
+  const sup = auto.slice(0, 6).map(i => `${esc(i.name)}: <b>${esc(expectedQty(i, b))}</b>`).join(' · ');
+  return meals || sup ? `<div class="effects">🔄 يتحدّث تلقائيًا: ${[meals, sup].filter(Boolean).join(' · ')}${auto.length > 7 ? ` · و${auto.length - 6} بنود أخرى في العهدة` : auto.length === 7 ? ' · وبند آخر في العهدة' : ''}</div>` : '';
 }
 function busStatsForm(b, compact) {
   const s = stat(b);
@@ -559,7 +569,7 @@ function busStatsForm(b, compact) {
     ${compact ? `<div class="row"><b>باص ${b}</b> <span class="muted">${esc(adminOf(b))}</span><span class="sp"></span>${isSup() && buses().length > 1 ? `<button class="btn s r" data-act="busdel" data-b="${b}" title="حذف الباص">🗑️</button>` : ''}</div>` : '<h3>📋 بيانات الباص</h3>'}
     <div class="cf ${compact ? 'cf5' : ''}">${f('men', 'رجال')}${f('women', 'نساء')}${f('staff_m', 'كادر رجال')}${f('staff_w', 'كادر نساء')}${f('drivers', 'سواقين')}</div>
     <div class="row" style="margin-top:8px"><span class="muted">المجموع: <b>${(s.men || 0) + (s.women || 0) + (s.staff_m || 0) + (s.staff_w || 0)}</b> + ${s.drivers || 0} سواقين${s.updated_at ? ' · ' + ago(s.updated_at) : ''}</span><span class="sp"></span>
-    <button class="btn s p" data-act="bstatsave" data-b="${b}">حفظ</button></div></div>`;
+    <button class="btn s p" data-act="bstatsave" data-b="${b}">حفظ</button></div>${statEffects(b)}</div>`;
 }
 function suppliesForBus(b, editable) {
   const cats = {};
@@ -605,10 +615,11 @@ function vMeals() {
     let tr = 0, td = 0;
     const rows = buses().map(b => {
       const o = order(s.id, b) || {};
-      tr += o.requested || 0; td += o.delivered || 0;
+      const exp = o.requested ?? (busTotal(b) || null);
+      tr += exp || 0; td += o.delivered || 0;
       const mism = o.delivered != null && o.requested != null && o.delivered !== o.requested;
       const etaCls = o.eta === 'arrived' ? 'y' : o.eta === '10' ? 'w' : '';
-      return `<tr><td title="${esc(adminOf(b))}"><b>${b}</b></td><td><b>${o.requested ?? '—'}</b></td>
+      return `<tr><td title="${esc(adminOf(b))}"><b>${b}</b></td><td><b>${exp ?? '—'}</b>${o.requested == null && exp ? '<div class="muted" style="font-size:11px">من بيانات الباص</div>' : ''}</td>
         <td class="${etaCls}">${o.eta ? `${ETA[o.eta]}<div class="muted" style="font-size:11.5px">${ago(o.eta_at)}</div>` : '—'}</td>
         <td>${canReady ? `<button class="btn s ${o.ready ? 'on' : ''}" data-act="mealready" data-s="${s.id}" data-b="${b}" data-v="${o.ready ? 0 : 1}">${o.ready ? '✅ جاهزة' : 'جاهزة؟'}</button>` : (o.ready ? '✅' : '—')}</td>
         <td class="${o.delivered == null ? '' : mism ? 'x' : 'y'}">${o.delivered ?? '—'}${o.note ? `<div class="muted" style="font-size:11.5px">${esc(o.note)}</div>` : ''}</td></tr>`;
@@ -1194,7 +1205,7 @@ const A = {
   bstatsave: el => {
     const c = el.closest('[data-bstat]'), d = { bus_no: +el.dataset.b };
     $$('[data-bs]', c).forEach(x => d[x.dataset.bs] = x.value);
-    act('bus_stats_save', d, 'حُفظت بيانات الباص');
+    act('bus_stats_save', d).then(r => { if (r) toast(`✅ حُفظت الأعداد (${r.total})${r.meals_updated ? ` وتحدّثت وجبات ${r.meals_updated} محطة` : ''}${S.supplies.some(i => !['fixed', 'none'].includes(i.qty_mode)) ? ' والعهدة' : ''}`); });
   },
   supply: el => {
     const id = +el.dataset.id, b = +el.dataset.b, f = el.dataset.f, c = check(id, b) || {};
