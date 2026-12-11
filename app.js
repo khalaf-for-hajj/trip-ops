@@ -194,7 +194,7 @@ async function enterTrip(id) {
 
 // ---------------- التحديث الدوري والتنبيهات ----------------
 // ---------------- الإصدار والتحديث التلقائي ----------------
-const APP_VERSION = '12';
+const APP_VERSION = '13';
 async function checkVersion(auto) {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const { v } = await r.json();
@@ -711,6 +711,65 @@ function timeSelect(id, cur) {
     <b>:</b><select data-t="m">${mins.map(x => `<option ${x === mi ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <select data-t="p"><option value="ص" ${per === 'ص' ? 'selected' : ''}>صباحًا</option><option value="م" ${per === 'م' ? 'selected' : ''}>مساءً</option></select></div>`;
 }
+// ---------- وقت فقرات البرنامج: ساعة محددة أو وقت مرتبط بالصلاة ----------
+const PRAYER_MIN = { 'الفجر': 300, 'الشروق': 375, 'الظهر': 725, 'العصر': 935, 'المغرب': 1055, 'العشاء': 1145 };
+const NAMED_TIMES = ['الفجر', 'بعد الفجر', 'الشروق', 'بعد الإفطار', 'الظهر', 'بعد الظهر', 'بعد الغداء', 'العصر', 'بعد العصر', 'المغرب', 'بعد المغرب', 'العشاء', 'بعد العشاء', 'بعد وجبة العشاء', 'قبل النوم'];
+const PERIODS = ['صباحًا', 'ظهرًا', 'عصرًا', 'مساءً'];
+function parseClock(t) {
+  const m = String(t || '').match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*(\S*)/); if (!m) return null;
+  let h = +m[1]; const mi = +m[2], w = m[3] || '';
+  const pm = /م|ظهر|عصر|مساء|ليل/.test(w) && !/صباح|^ص$|فجر/.test(w);
+  if (pm && h < 12) h += 12; if (!pm && h === 12 && /ليل|صباح|^ص$/.test(w)) h = 0;
+  if (!w && h < 6) h += 12; // «4:30» بدون تحديد تُعدّ عصرًا
+  return { h, mi, min: h * 60 + mi };
+}
+// مفتاح الترتيب الزمني: ساعة محددة أو صلاة؛ وغيرها (بعد الغداء، بعد المسابقة) يتبع الفقرة التي قبله
+function timeKey(t) {
+  const c = parseClock(t); if (c) return c.min;
+  const s = String(t || '').trim(), b = s.replace(/^بعد\s+(صلاة\s+)?/, '').replace(/^صلاة\s+/, '');
+  if (PRAYER_MIN[b] != null) return PRAYER_MIN[b] + (s.startsWith('بعد') ? 1 : 0);
+  return null;
+}
+function orderedIds(rows) {
+  let prev = -1;
+  return rows.map((r, i) => { let k = timeKey(r.time_label); if (k == null) k = prev + 0.001; prev = k; return { id: r.id, k, i }; })
+    .sort((a, b) => a.k - b.k || a.i - b.i).map(x => x.id);
+}
+async function resortDay(day, moveId, afterId) {
+  let rows = S.program.filter(r => r.day_label === day).sort((a, b) => a.sort - b.sort || a.id - b.id);
+  if (moveId) { const m = rows.find(r => r.id === moveId); if (m) { rows = rows.filter(r => r !== m); const i = afterId ? rows.findIndex(r => r.id === afterId) + 1 : afterId === 0 ? 0 : rows.length; rows.splice(i, 0, m); } }
+  const ids = orderedIds(rows);
+  if (ids.join() !== S.program.filter(r => r.day_label === day).sort((a, b) => a.sort - b.sort || a.id - b.id).map(r => r.id).join() || moveId) { await api('program_order', { ids }); await refresh(true); }
+}
+function progTimeSelect(id, cur) {
+  const c = parseClock(cur), named = !c && cur ? cur : '';
+  const h12 = c ? ((c.h % 12) || 12) : '', mi = c ? String(c.mi).padStart(2, '0') : '00';
+  const per = c ? (c.h < 12 ? 'صباحًا' : c.h < 15 ? 'ظهرًا' : c.h < 18 ? 'عصرًا' : 'مساءً') : 'صباحًا';
+  const mins = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0')); if (!mins.includes(mi)) mins.push(mi);
+  const nm = [...new Set([...NAMED_TIMES, ...(named ? [named] : [])])];
+  return `<div id="${id}" class="ptime">
+    <select data-t="k"><option value="" ${!named ? 'selected' : ''}>🕒 ساعة محددة</option><optgroup label="وقت مرتبط">${nm.map(x => `<option ${x === named ? 'selected' : ''}>${esc(x)}</option>`).join('')}</optgroup><option value="__new">✏️ وقت آخر (مثل: بعد المسابقة)…</option></select>
+    <div class="row tsel" style="margin-top:6px;${named ? 'display:none' : ''}"><select data-t="h"><option value="">الساعة</option>${Array.from({ length: 12 }, (_, i) => i + 1).map(x => `<option ${x === h12 ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      <b>:</b><select data-t="m">${mins.map(x => `<option ${x === mi ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      <select data-t="p">${PERIODS.map(x => `<option ${x === per ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>`;
+}
+function progTimeValue(id) {
+  const w = $('#' + id), k = $('[data-t=k]', w).value;
+  if (k) return k;
+  const h = $('[data-t=h]', w).value; return h ? `${h}:${$('[data-t=m]', w).value} ${$('[data-t=p]', w).value}` : '';
+}
+document.addEventListener('change', e => {
+  const w = e.target.closest('.ptime'); if (!w) return;
+  const k = $('[data-t=k]', w);
+  if (e.target === k && k.value === '__new') {
+    const v = (prompt('اكتب الوقت (مثال: بعد المسابقة، بعد الوصول للفندق):') || '').trim();
+    if (v) { const o = document.createElement('option'); o.textContent = v; k.insertBefore(o, k.options[0].nextSibling); k.value = v; } else k.value = '';
+  }
+  if (e.target === k) { $('.tsel', w).style.display = k.value ? 'none' : ''; const a = $('#pg_afterw'); if (a) a.style.display = k.value && timeKey(k.value) == null ? '' : 'none'; }
+  if (e.target.matches('[data-t=h]') && e.target.value) { // اقتراح الفترة حسب الساعة
+    const h = +e.target.value, p = $('[data-t=p]', w); p.value = h >= 5 && h <= 11 ? 'صباحًا' : h === 12 || h <= 2 ? 'ظهرًا' : h <= 5 ? 'عصرًا' : 'مساءً';
+  }
+});
 function timeValue(id) { const w = $('#' + id); const h = $('[data-t=h]', w).value; return h ? `${h}:${$('[data-t=m]', w).value} ${$('[data-t=p]', w).value}` : ''; }
 document.addEventListener('change', e => {
   const sel = e.target.closest('select[data-daysel]'); if (!sel || sel.value !== '__new') return;
@@ -722,8 +781,8 @@ function programDays() { const d = []; S.program.forEach(r => { if (!d.includes(
 function programTable(day, aud, editable) {
   const rows = programRows(day, aud);
   if (!rows.length) return '<div class="empty">لا يوجد برنامج لهذا اليوم</div>';
-  return `<div class="tbl"><table><thead><tr><th>الوقت</th><th style="text-align:right">البرنامج</th><th>المنفذ</th>${editable ? '<th></th>' : ''}</tr></thead><tbody>
-    ${rows.map(r => `<tr><td><b>${esc(r.time_label || '')}</b></td><td class="t">${r.title ? `<b style="color:var(--gold)">${esc(r.title)}</b> | ` : ''}${esc(r.detail || '')}</td><td style="white-space:normal">${esc(r.executor || '')}</td>
+  return `<div class="tbl"><table><thead><tr><th>#</th><th>الوقت</th><th style="text-align:right">البرنامج</th><th>المنفذ</th>${editable ? '<th></th>' : ''}</tr></thead><tbody>
+    ${rows.map((r, i) => `<tr><td class="seq">${i + 1}</td><td><b>${esc(r.time_label || '')}</b></td><td class="t">${r.title ? `<b style="color:var(--gold)">${esc(r.title)}</b> | ` : ''}${esc(r.detail || '')}</td><td style="white-space:normal">${esc(r.executor || '')}</td>
       ${editable ? `<td><button class="btn s" data-act="progedit" data-id="${r.id}">✏️</button></td>` : ''}</tr>`).join('')}</tbody></table></div>`;
 }
 function programPicker() {
@@ -1495,19 +1554,29 @@ const A = {
   progedit: el => {
     const r = el.dataset.id ? S.program.find(x => x.id === +el.dataset.id) : { day_label: progDay, audience: progAud };
     openModal(`<div class="row"><h2>${r.id ? 'تعديل' : 'إضافة'} فقرة</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
-      ${field('اليوم', 'pg_day', r.day_label, 'text', 'list="pg_days"')}<datalist id="pg_days">${programDays().map(d => `<option>${esc(d)}</option>`).join('')}</datalist>
+      <label class="f">اليوم</label>${daySelect('pg_day', r.day_label)}
       <label class="f">برنامج</label><select id="pg_aud"><option value="men" ${r.audience === 'men' ? 'selected' : ''}>الرجال</option><option value="women" ${r.audience === 'women' ? 'selected' : ''}>النساء</option><option value="both" ${r.audience === 'both' ? 'selected' : ''}>الجميع</option></select>
-      ${field('الوقت', 'pg_time', r.time_label)}${field('عنوان الفقرة', 'pg_title', r.title)}${field('التفاصيل', 'pg_detail', r.detail)}${field('المنفذ', 'pg_exec', r.executor)}${field('الترتيب', 'pg_sort', r.sort ?? programRows(progDay, progAud).length + 1, 'number')}
+      <label class="f">الوقت</label>${progTimeSelect('pg_time', r.time_label)}
+      <div id="pg_afterw" style="${r.time_label && timeKey(r.time_label) == null ? '' : 'display:none'}"><label class="f">مكانها في البرنامج: تأتي بعد</label>
+        <select id="pg_after"><option value="0">— أول البرنامج —</option>${(() => { const day = S.program.filter(x => x.day_label === (r.day_label || progDay) && x.id !== r.id).sort((a, b) => a.sort - b.sort || a.id - b.id);
+          const prev = r.id ? (() => { const all = S.program.filter(x => x.day_label === r.day_label).sort((a, b) => a.sort - b.sort || a.id - b.id); const i = all.findIndex(x => x.id === r.id); return i > 0 ? all[i - 1].id : 0; })() : day[day.length - 1]?.id;
+          return day.map(x => `<option value="${x.id}" ${x.id === prev ? 'selected' : ''}>${esc((x.time_label || '') + ' — ' + (x.title || x.detail || ''))}</option>`).join(''); })()}</select></div>
+      ${field('عنوان الفقرة', 'pg_title', r.title)}${field('التفاصيل', 'pg_detail', r.detail)}${field('المنفذ', 'pg_exec', r.executor)}
+      <div class="muted" style="margin-top:6px">🔢 الرقم والترتيب يُحسبان تلقائيًا حسب الوقت.</div>
       <div class="actions"><button class="btn p" data-act="progsave" data-id="${r.id || ''}">حفظ</button>${r.id ? `<button class="btn r" data-act="progdel" data-id="${r.id}">حذف</button>` : ''}</div>`);
   },
   progsave: async el => {
-    const d = { id: el.dataset.id || null, day_label: $('#pg_day').value.trim(), audience: $('#pg_aud').value, time_label: $('#pg_time').value, title: $('#pg_title').value, detail: $('#pg_detail').value, executor: $('#pg_exec').value, sort: $('#pg_sort').value };
-    if (!d.day_label) return toast('اكتب اليوم', true);
-    if (await act('program_save', d, 'حُفظت')) { progDay = d.day_label; closeModal(); }
+    const old = el.dataset.id ? S.program.find(x => x.id === +el.dataset.id) : null;
+    const d = { id: el.dataset.id || null, day_label: $('#pg_day').value.trim(), audience: $('#pg_aud').value, time_label: progTimeValue('pg_time'), title: $('#pg_title').value, detail: $('#pg_detail').value, executor: $('#pg_exec').value, sort: old ? old.sort : 9999 };
+    if (!d.day_label) return toast('اختر اليوم', true);
+    if (!d.time_label) return toast('اختر الوقت', true);
+    const after = timeKey(d.time_label) == null ? +$('#pg_after').value : null;
+    const r = await act('program_save', d, 'حُفظت');
+    if (r) { progDay = d.day_label; closeModal(); await resortDay(d.day_label, after != null ? (r.id || +d.id) : null, after); if (old && old.day_label !== d.day_label) await resortDay(old.day_label); }
   },
   progdel: async el => { if (confirm('حذف الفقرة؟') && await act('program_delete', { id: +el.dataset.id }, 'حُذفت')) closeModal(); },
   progbulk: () => openModal(`<div class="row"><h2>إضافة برنامج يوم</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
-    ${field('اليوم', 'pb_day', '', 'text', 'placeholder="اليوم الثالث — السبت"')}
+    <label class="f">اليوم</label>${daySelect('pb_day', '')}
     <label class="f">برنامج</label><select id="pb_aud"><option value="men">الرجال</option><option value="women">النساء</option></select>
     <label class="f">الفقرات — سطر لكل فقرة: الوقت | العنوان | التفاصيل | المنفذ</label>
     <textarea id="pb_rows" style="min-height:220px" placeholder="11:15 صباحًا | أربع ركعات وأجر عظيم | صلاة جعفر الطيار | الشيخ أحمد المشعل"></textarea>
@@ -1516,7 +1585,8 @@ const A = {
   progbulksave: async () => {
     const day = $('#pb_day').value.trim(); if (!day) return toast('اكتب اليوم', true);
     const rows = $('#pb_rows').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [t, a, b, c] = l.split(/\t|\s*\|\s*/).map(x => x.trim()); return { time_label: t, title: a, detail: b, executor: c }; });
-    if (await act('program_bulk', { day_label: day, audience: $('#pb_aud').value, rows, replace: $('#pb_rep').checked }, 'حُفظ البرنامج')) { progDay = day; progAud = $('#pb_aud')?.value || progAud; closeModal(); }
+    const aud = $('#pb_aud').value;
+    if (await act('program_bulk', { day_label: day, audience: aud, rows, replace: $('#pb_rep').checked }, 'حُفظ البرنامج')) { progDay = day; progAud = aud; closeModal(); await resortDay(day); }
   },
   progpost: () => openComposer(null, false, { kind: 'publish', audience: progAud === 'women' ? 'women' : 'men', title: `البرنامج اليومي — ${progDay}`, template: 'program', card: { day: progDay, audience: progAud }, body: progAud === 'men' ? '🚫 قروب الرجال فقط — للنساء برنامج مستقل' : '' }),
   // الإعداد
