@@ -110,7 +110,7 @@ async function rpc(fn, body) {
 async function api(action, data = {}) {
   const res = await rpc('api', { p_token: TOKEN, p_action: action, p_data: Object.assign({ trip_id: TRIP_ID || null }, data) });
   if (res && res.error === 'auth') { logout(true); throw new Error('انتهت الجلسة، سجّل الدخول من جديد'); }
-  if (res && res.error) throw new Error(ERR[res.error] || res.error);
+  if (res && res.error) throw new Error(res.msg || ERR[res.error] || res.error);
   return res;
 }
 async function act(action, data, okMsg) {
@@ -658,7 +658,8 @@ function programPicker() {
 function staffDistribution(editable) {
   const groups = {};
   S.staff.filter(x => x.bus_no == null).forEach(x => (groups[x.grp || 'أخرى'] = groups[x.grp || 'أخرى'] || []).push(x));
-  const row = x => `<div class="srow"><div class="sp"><div class="muted" style="font-size:12.5px">${esc(x.role)}</div><b>${esc(x.name)}</b>${staffNew(x) ? ' <span class="badge b-amb">جديد</span>' : ''}</div>${staffPhone(x) ? `<a class="btn s" href="tel:${esc(ph(staffPhone(x)))}">📞</a>` : (x.role !== 'سير الرحلة' && editable ? '<span class="badge b-amb">بلا رقم</span>' : '')}${editable ? `<button class="btn s" data-act="staffedit" data-id="${x.id}">✏️</button>` : ''}</div>`;
+  const mover = x => editable && x.bus_no && x.role !== 'سير الرحلة' ? `<select class="mv" data-move="${x.id}" title="نقل إلى حافلة أخرى">${buses().map(b => `<option value="${b}" ${b === x.bus_no ? 'selected' : ''}>🚌 ${b}</option>`).join('')}<option value="">إخراج</option></select>` : '';
+  const row = x => `<div class="srow"><div class="sp"><div class="muted" style="font-size:12.5px">${esc(x.role)}</div><b>${esc(x.name)}</b>${staffNew(x) ? ' <span class="badge b-amb">جديد</span>' : ''}</div>${mover(x)}${staffPhone(x) ? `<a class="btn s" href="tel:${esc(ph(staffPhone(x)))}">📞</a>` : (x.role !== 'سير الرحلة' && editable ? '<span class="badge b-amb">بلا رقم</span>' : '')}${editable ? `<button class="btn s" data-act="staffedit" data-id="${x.id}">✏️</button>` : ''}</div>`;
   return buses().map(b => { const l = S.staff.filter(x => x.bus_no === b); return `<div class="card"><div class="row"><b>🚌 باص ${b}</b><span class="sp"></span>${editable ? `<button class="btn s" data-act="staffedit" data-bus="${b}">➕</button>` : ''}</div>${l.map(row).join('') || '<div class="muted">—</div>'}</div>`; }).join('') +
     Object.entries(groups).map(([g, l]) => `<div class="card"><div class="row"><b>${esc(g)}</b><span class="sp"></span>${editable ? `<button class="btn s" data-act="staffedit" data-grp="${esc(g)}">➕</button>` : ''}</div>${l.map(row).join('')}</div>`).join('');
 }
@@ -1010,7 +1011,16 @@ function vSettings() {
     <div class="muted">للآيفون: افتح الرابط في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية» حتى تعمل الإشعارات.</div></div>
   <div class="actions"><button class="btn" data-act="trippick">⇄ رحلة أخرى / رحلة جديدة</button><button class="btn r" data-act="logout">تسجيل الخروج</button></div>`;
 }
-function pplDatalist() { return `<datalist id="ppl_list">${(S.people || []).map(p => `<option value="${esc(p.name)}">${esc(p.category)}${p.phone ? ' · ' + ph(p.phone) : ''}</option>`).join('')}</datalist>`; }
+const busOfName = n => S.staff.find(x => x.name === n && x.bus_no && x.role !== 'سير الرحلة')?.bus_no;
+function pplDatalist() { return `<datalist id="ppl_list">${(S.people || []).map(p => { const b = busOfName(p.name); return `<option value="${esc(p.name)}">${b ? '🚌 في باص ' + b + ' · ' : ''}${esc(p.category)}${p.phone ? ' · ' + ph(p.phone) : ''}</option>`; }).join('')}</datalist>`; }
+// نقل شخص بين الحافلات من القائمة بجانب اسمه
+document.addEventListener('change', async e => {
+  const sel = e.target.closest('select[data-move]'); if (!sel) return;
+  const x = S.staff.find(s => s.id === +sel.dataset.move); if (!x) return;
+  const to = sel.value;
+  if (!to && !confirm(`إخراج «${x.name}» من الحافلة ونقله إلى الخدمات المساندة؟`)) { sel.value = x.bus_no; return; }
+  await act('staff_move', { id: x.id, staff_bus: to }, to ? `نُقل «${x.name}» إلى باص ${to}` : 'أُخرج من الحافلة');
+});
 // تعبئة الرقم تلقائيًا عند اختيار اسم من الدليل
 document.addEventListener('change', e => {
   const map = { st_name: 'st_phone', m_name: 'm_phone' };
@@ -1019,7 +1029,15 @@ document.addEventListener('change', e => {
   const t = $('#' + map[e.target.id]);
   if (p && p.phone && t && !t.value) t.value = ph(p.phone);
   if (p && e.target.id === 'm_name' && $('#m_role') && p.category === 'إداري باص') $('#m_role').value = 'admin';
+  if (e.target.id === 'st_name' || e.target.id === 'st_unit') staffWarn();
 });
+function staffWarn() {
+  const w = $('#st_warn'); if (!w) return;
+  const name = $('#st_name').value.trim(), unit = $('#st_unit').value, b = busOfName(name), id = +($('[data-act=staffsave]')?.dataset.id || 0);
+  const self = S.staff.find(x => x.id === id);
+  const clash = b && unit.startsWith('bus:') && !(self && self.name === name && self.bus_no === b) && +unit.slice(4) !== b;
+  w.innerHTML = clash ? `⚠️ «${esc(name)}» مسجّل في باص ${b}. لتغيير باصه استخدم قائمة النقل 🚌 بجانب اسمه.` : (b && !unit.startsWith('bus:') ? `ℹ️ «${esc(name)}» في باص ${b}، ويمكن إضافته هنا لمهمة إضافية.` : '');
+}
 function memberForm(m) {
   m = m || { role: 'admin' };
   openModal(`<div class="row"><h2>${m.id ? 'تعديل' : 'إضافة'} شخص</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
@@ -1168,7 +1186,8 @@ const A = {
         ${[...new Set(['الخدمات المساندة', 'المسؤوليات', ...S.staff.filter(s => s.grp).map(s => s.grp)])].map(g => `<option value="grp:${esc(g)}" ${!isBus && x.grp === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       <label class="f">الدور / المهمة</label><input type="text" id="st_role" list="st_roles" value="${esc(x.role || '')}"><datalist id="st_roles">${[...STAFF_ROLES, ...SERVICES].map(r => `<option>${r}</option>`).join('')}</datalist>
       ${field('الاسم (اختر من دليل الفريق أو اكتب اسمًا جديدًا)', 'st_name', x.name, 'text', 'list="ppl_list" autocomplete="off"')}${pplDatalist()}${field('الجوال', 'st_phone', ph(staffPhone(x) || ''), 'tel', 'dir="ltr"')}
-      <div class="muted">الاسم الجديد يُضاف تلقائيًا لدليل الفريق ليبقى للرحلات القادمة.</div>
+      <div id="st_warn" style="color:var(--amb);font-size:14px;margin-top:6px"></div>
+      <div class="muted">الشخص الواحد في حافلة واحدة فقط، ويمكن أن تكون له مهام إضافية في الخدمات المساندة والمسؤوليات. الاسم الجديد يُضاف تلقائيًا لدليل الفريق.</div>
       <div class="actions"><button class="btn p" data-act="staffsave" data-id="${x.id || ''}">حفظ</button>${x.id ? `<button class="btn r" data-act="staffdel" data-id="${x.id}">حذف</button>` : ''}</div>`);
   },
   staffsave: async el => {
@@ -1186,14 +1205,16 @@ const A = {
   staffbulksave: async () => {
     const rows = parseRows($('#sbulk').value).map(([u, r, n, ph]) => ({ bus_no: /^\d+$/.test(u || '') ? u : '', grp: /^\d+$/.test(u || '') ? '' : (u || 'أخرى'), role: r, name: n, phone: ph || '' })).filter(r => r.role && r.name);
     if (!rows.length) return toast('لم أجد أسطرًا صالحة', true);
-    if (await act('staff_bulk', { rows, replace: $('#sreplace').checked }, `أُضيف ${rows.length}`)) closeModal();
+    const r = await act('staff_bulk', { rows, replace: $('#sreplace').checked });
+    if (r) { closeModal(); toast(`أُضيف ${r.added}`); if (r.skipped?.length) toast('لم يُكرَّر (موجود في حافلة أخرى أو مكرر): ' + r.skipped.join('، '), true); }
   },
   staffcopy: () => copyText(staffAsText()),
   teamcat: el => { teamCat = el.dataset.v; render(); },
   staffseed: async () => {
     if (!confirm('تحميل توزيع الطاقم كما في «الإصدار الرابع» لرحلة رجب الأولى؟ يمكنك تعديله بعدها.')) return;
     if (typeof TEAM_DIRECTORY !== 'undefined' && !(S.people || []).length) await api('people_bulk', { rows: TEAM_DIRECTORY });
-    act('staff_bulk', { rows: STAFF_RAJAB1 }, 'حُمّل التوزيع');
+    const r = await act('staff_bulk', { rows: STAFF_RAJAB1 });
+    if (r) { toast(`حُمّل التوزيع (${r.added})`); if (r.skipped?.length) toast('لم يُكرَّر: ' + r.skipped.join('، '), true); }
   },
   membersfromstaff: async () => {
     if (!confirm('إضافة كل «إداري» في توزيع الباصات كمستخدم في التطبيق برقم جواله؟')) return;
