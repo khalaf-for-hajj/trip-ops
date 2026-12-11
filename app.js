@@ -67,6 +67,8 @@ function ago(d) {
 const ph = p => { const d = String(p || '').replace(/\D/g, '').replace(/^(00966|966)/, ''); return /^5\d{8}$/.test(d) ? '0' + d : d; };
 const wa = p => { const d = ph(p).replace(/^0/, ''); return d ? 'https://wa.me/966' + d : ''; };
 const callBtns = p => p ? `<a class="btn s" href="tel:${esc(ph(p))}">📞</a><a class="btn s" href="${esc(wa(p))}" target="_blank" rel="noopener">واتساب</a>` : '';
+const extraPhones = p => (p && Array.isArray(p.phones) ? p.phones : []).filter(x => x && x.phone);
+const extraLines = (p, btns = true) => extraPhones(p).map(x => `<div class="xph"><span class="muted">📱 ${esc(x.label || 'رقم آخر')}:</span> <span dir="ltr">${esc(ph(x.phone))}</span>${btns ? `<a class="btn s" href="tel:${esc(ph(x.phone))}">📞</a><a class="btn s" href="${esc(wa(x.phone))}" target="_blank" rel="noopener">💬</a>` : ''}</div>`).join('');
 const personOf = x => S.people?.find(p => p.id === x.person_id) || S.people?.find(p => p.name === x.name);
 const staffPhone = x => personOf(x)?.phone || x.phone;
 const PEOPLE_CATS = ['إداري باص', 'مرشد / شيخ', 'كادر رجالي', 'كادر نسائي', 'مرشدة', 'مشرفة / ممرضة', 'الإدارة والخدمات'];
@@ -503,8 +505,9 @@ function vRoad() {
   const mine = S.events.filter(e => e.bus_no === b).slice(0, 10);
   return `${pick}
     <div class="sec"><h2>🚌 حالة الباص ${b}</h2></div>
+    <div class="muted" style="margin:-4px 2px 8px">اضغط الزر مرة واحدة — يتحوّل للأصفر أثناء الإرسال ثم للأخضر مع وقت التسجيل.</div>
     <div class="grid">${EVENTS.map(e => { const last = S.events.find(x => x.bus_no === b && x.kind === e.k);
-      return `<button type="button" class="ev ${last ? 'did' : ''}" data-act="event" data-k="${e.k}" data-b="${b}"><span class="i">${e.i}</span>${e.t}${last ? `<small>✓ ${fmtT(last.created_at)}</small>` : ''}</button>`; }).join('')}</div>
+      return `<button type="button" class="ev ${last ? 'did' : ''}" data-act="event" data-k="${e.k}" data-b="${b}"><span class="i">${e.i}</span>${e.t}${last ? `<small>✓ ${fmtT(last.created_at)}</small>` : '<span class="tap">اضغط للتسجيل</span>'}</button>`; }).join('')}</div>
     <div class="card feed" style="margin-top:12px">${mine.map(e => `<div>${EV_LABEL[e.kind] || esc(e.kind)} ${e.stop_id ? '· ' + esc(stopById(e.stop_id)?.name || '') : ''} ${e.note ? '— ' + esc(e.note) : ''} <span class="muted">· ${ago(e.created_at)}</span>${isSup() ? ` <a href="#" data-act="evdel" data-id="${e.id}" class="muted">حذف</a>` : ''}</div>`).join('') || '<div class="muted">لم يُسجّل شيء بعد</div>'}</div>
     <div class="sec"><h2>🍽️ محطات الوجبات</h2></div>
     ${S.stops.map(s => stopCardAdmin(s, b)).join('') || '<div class="empty">لم يضف المشرف محطات وجبات بعد</div>'}`;
@@ -526,7 +529,7 @@ function stopCardAdmin(s, b) {
     </div>
     ${o.requested == null && def ? '<div class="muted" style="margin-top:4px">العدد المقترح من بيانات الباص شاملًا الكادر والسواقين — راجعه ثم احفظ.</div>' : ''}
     <div class="muted" style="margin-top:10px">أبلغ فريق الوجبات بموعد الوصول:</div>
-    <div class="chips" style="margin-top:6px">${Object.entries(ETA).map(([k, t]) => `<button class="chip ${o.eta === k ? 'on' : ''}" data-act="mealeta" data-eta="${k}" data-s="${s.id}" data-b="${b}">${t}</button>`).join('')}</div>
+    <div class="chips" style="margin-top:6px">${Object.entries(ETA).map(([k, t]) => `<button class="chip tapb ${o.eta === k ? 'on' : ''}" data-act="mealeta" data-eta="${k}" data-s="${s.id}" data-b="${b}">${t}</button>`).join('')}</div>
     ${o.eta_at ? `<div class="muted" style="margin-top:4px">آخر تحديث: ${ETA[o.eta] || ''} · ${ago(o.eta_at)}</div>` : ''}
     <div class="row" style="margin-top:12px;align-items:flex-end">
       <div style="width:140px"><label class="f" style="margin-top:0">المستلَم فعليًا</label><input type="number" inputmode="numeric" data-del value="${o.delivered ?? ''}"></div>
@@ -552,7 +555,7 @@ function busStatsForm(b, compact) {
   const s = stat(b);
   const f = (k, t) => `<label>${compact ? t.replace('كادر ', 'ك.') : t}<input type="number" inputmode="numeric" data-bs="${k}" value="${s[k] ?? ''}"></label>`;
   return `<div class="card" data-bstat="${b}">
-    ${compact ? `<b>باص ${b}</b> <span class="muted">${esc(adminOf(b))}</span>` : '<h3>📋 بيانات الباص</h3>'}
+    ${compact ? `<div class="row"><b>باص ${b}</b> <span class="muted">${esc(adminOf(b))}</span><span class="sp"></span>${isSup() && buses().length > 1 ? `<button class="btn s r" data-act="busdel" data-b="${b}" title="حذف الباص">🗑️</button>` : ''}</div>` : '<h3>📋 بيانات الباص</h3>'}
     <div class="cf ${compact ? 'cf5' : ''}">${f('men', 'رجال')}${f('women', 'نساء')}${f('staff_m', 'كادر رجال')}${f('staff_w', 'كادر نساء')}${f('drivers', 'سواقين')}</div>
     <div class="row" style="margin-top:8px"><span class="muted">المجموع: <b>${(s.men || 0) + (s.women || 0) + (s.staff_m || 0) + (s.staff_w || 0)}</b> + ${s.drivers || 0} سواقين${s.updated_at ? ' · ' + ago(s.updated_at) : ''}</span><span class="sp"></span>
     <button class="btn s p" data-act="bstatsave" data-b="${b}">حفظ</button></div></div>`;
@@ -658,8 +661,9 @@ function programPicker() {
 function staffDistribution(editable) {
   const groups = {};
   S.staff.filter(x => x.bus_no == null).forEach(x => (groups[x.grp || 'أخرى'] = groups[x.grp || 'أخرى'] || []).push(x));
-  const mover = x => editable && x.bus_no && x.role !== 'سير الرحلة' ? `<select class="mv" data-move="${x.id}" title="نقل إلى حافلة أخرى">${buses().map(b => `<option value="${b}" ${b === x.bus_no ? 'selected' : ''}>🚌 ${b}</option>`).join('')}<option value="">إخراج</option></select>` : '';
-  const row = x => `<div class="srow"><div class="sp"><div class="muted" style="font-size:12.5px">${esc(x.role)}</div><b>${esc(x.name)}</b>${staffNew(x) ? ' <span class="badge b-amb">جديد</span>' : ''}</div>${mover(x)}${staffPhone(x) ? `<a class="btn s" href="tel:${esc(ph(staffPhone(x)))}">📞</a>` : (x.role !== 'سير الرحلة' && editable ? '<span class="badge b-amb">بلا رقم</span>' : '')}${editable ? `<button class="btn s" data-act="staffedit" data-id="${x.id}">✏️</button>` : ''}</div>`;
+  const mover = x => editable && x.role !== 'سير الرحلة' && (x.bus_no || x.grp === 'بدون باص') ? `<select class="mv" data-move="${x.id}" title="نقل إلى حافلة أخرى">${x.bus_no ? '' : '<option value="" selected>🚌 اختر</option>'}${buses().map(b => `<option value="${b}" ${b === x.bus_no ? 'selected' : ''}>🚌 ${b}</option>`).join('')}${x.bus_no ? '<option value="">إخراج</option>' : ''}</select>` : '';
+  const xbtn = x => extraPhones(personOf(x)).map(e => `<a class="btn s" href="tel:${esc(ph(e.phone))}" title="${esc(e.label || 'رقم آخر')}">📱</a>`).join('');
+  const row = x => `<div class="srow"><div class="sp"><div class="muted" style="font-size:12.5px">${esc(x.role)}</div><b>${esc(x.name)}</b>${staffNew(x) ? ' <span class="badge b-amb">جديد</span>' : ''}</div>${mover(x)}${staffPhone(x) ? `<a class="btn s" href="tel:${esc(ph(staffPhone(x)))}">📞</a>` : (x.role !== 'سير الرحلة' && editable ? '<span class="badge b-amb">بلا رقم</span>' : '')}${xbtn(x)}${editable ? `<button class="btn s" data-act="staffedit" data-id="${x.id}">✏️</button>` : ''}</div>`;
   return buses().map(b => { const l = S.staff.filter(x => x.bus_no === b); return `<div class="card"><div class="row"><b>🚌 باص ${b}</b><span class="sp"></span>${editable ? `<button class="btn s" data-act="staffedit" data-bus="${b}">➕</button>` : ''}</div>${l.map(row).join('') || '<div class="muted">—</div>'}</div>`; }).join('') +
     Object.entries(groups).map(([g, l]) => `<div class="card"><div class="row"><b>${esc(g)}</b><span class="sp"></span>${editable ? `<button class="btn s" data-act="staffedit" data-grp="${esc(g)}">➕</button>` : ''}</div>${l.map(row).join('')}</div>`).join('');
 }
@@ -934,10 +938,14 @@ function vOrg() {
   if (SUB === 'buses') {
     const tot = k => buses().reduce((a, b) => a + (stat(b)[k] || 0), 0);
     return head + `<div class="kpi"><div><b>${tot('men')}</b>رجال</div><div><b>${tot('women')}</b>نساء</div><div><b>${tot('staff_m') + tot('staff_w')}</b>كادر</div><div><b>${tot('drivers')}</b>سواقين</div></div>` +
-      (ed ? buses().map(b => busStatsForm(b, true)).join('') : `<div class="tbl"><table><thead><tr><th>باص</th><th>رجال</th><th>نساء</th><th>كادر</th><th>سواقين</th></tr></thead><tbody>${buses().map(b => { const s = stat(b); return `<tr><td>${b}</td><td>${s.men ?? '—'}</td><td>${s.women ?? '—'}</td><td>${(s.staff_m || 0) + (s.staff_w || 0)}</td><td>${s.drivers ?? '—'}</td></tr>`; }).join('')}</tbody></table></div>`);
+      (ed ? `<div class="card"><div class="row"><b>🚌 عدد باصات الرحلة: ${buses().length}</b><span class="sp"></span><button class="btn p s" data-act="busadd">➕ إضافة باص</button></div>
+        <div class="muted" style="margin-top:4px">لحذف باص اضغط 🗑️ بجانبه. الباصات التي بعده يتأخر رقمها رقمًا واحدًا.</div></div>` + buses().map(b => busStatsForm(b, true)).join('') : `<div class="tbl"><table><thead><tr><th>باص</th><th>رجال</th><th>نساء</th><th>كادر</th><th>سواقين</th></tr></thead><tbody>${buses().map(b => { const s = stat(b); return `<tr><td>${b}</td><td>${s.men ?? '—'}</td><td>${s.women ?? '—'}</td><td>${(s.staff_m || 0) + (s.staff_w || 0)}</td><td>${s.drivers ?? '—'}</td></tr>`; }).join('')}</tbody></table></div>`);
   }
   return head;
 }
+const PHONE_LABELS = ['رقم آخر', 'واتساب', 'العمل', 'المنزل', 'الزوجة', 'قريب للطوارئ'];
+const phoneRow = x => `<div class="phrow"><input type="tel" data-xp dir="ltr" placeholder="05xxxxxxxx" value="${esc(x.phone ? ph(x.phone) : '')}">
+  <input type="text" data-xl list="phlabels" placeholder="الوصف" value="${esc(x.label || '')}"><button type="button" class="btn s r" data-act="delphone" title="حذف الرقم">✕</button></div>`;
 function teamDirectory(editable) {
   const ppl = (S.people || []);
   const inTrip = p => S.staff.filter(x => x.person_id === p.id || x.name === p.name).map(x => x.bus_no ? `باص ${x.bus_no} — ${x.role}` : (x.grp === 'المسؤوليات' ? x.role : `${x.grp}: ${x.role}`));
@@ -950,9 +958,10 @@ function teamDirectory(editable) {
       ${editable ? `<div class="actions"><button class="btn p s" data-act="personedit">➕ شخص</button><button class="btn s" data-act="peoplebulk">📋 لصق قائمة</button>${typeof TEAM_DIRECTORY !== 'undefined' ? `<button class="btn w s" data-act="peopleseed">📥 تحميل فريق رحلة رجب الأولى (${TEAM_DIRECTORY.length})</button>` : ''}</div>` : ''}</div>
     ${cats.filter(c => !teamCat || c === teamCat).map(c => `<div class="sec"><h2>${esc(c)}</h2></div><div class="card" style="padding:6px 12px">${ppl.filter(p => p.category === c).map(p => {
       const t = inTrip(p);
-      return `<div class="srow person" data-q="${esc((p.name + ' ' + (p.phone || '') + ' ' + (p.tasks || '') + ' ' + t.join(' ')).toLowerCase())}"><div class="sp">
+      return `<div class="srow person" data-q="${esc((p.name + ' ' + (p.phone || '') + ' ' + extraPhones(p).map(x => x.phone + ' ' + (x.label || '')).join(' ') + ' ' + (p.tasks || '') + ' ' + t.join(' ')).toLowerCase())}"><div class="sp">
         <b>${esc(p.name)}</b>${p.phone ? ` <span class="muted" dir="ltr">${esc(ph(p.phone))}</span>` : ' <span class="badge b-amb">بلا رقم</span>'}
         ${p.tasks ? `<div class="muted" style="font-size:13px">🗂️ ${esc(p.tasks)}</div>` : ''}
+        ${extraLines(p)}
         ${t.length ? `<div style="font-size:13px;color:var(--g)">🚌 في هذه الرحلة: ${esc(t.join(' · '))}</div>` : ''}
         ${p.notes && editable ? `<div class="muted" style="font-size:12.5px;color:var(--amb)">⚠️ ${esc(p.notes)}</div>` : ''}</div>
         ${callBtns(p.phone)}${editable ? `<button class="btn s" data-act="personedit" data-id="${p.id}">✏️</button>` : ''}</div>`; }).join('')}</div>`).join('') || '<div class="empty">الدليل فارغ</div>'}`;
@@ -1122,11 +1131,13 @@ const A = {
     if (last && k !== 'delay' && Date.now() - new Date(last.created_at) < 30 * 60000 && !confirm(`سجّلت «${label}» ${ago(last.created_at)}. تسجيلها مرة أخرى؟`)) return;
     if (k === 'delay') { note = prompt('اكتب سبب العطل أو التأخير ومدته المتوقعة:') || ''; if (!note) return; }
     el.classList.add('sending'); el.disabled = true;
+    el.querySelector('.tap')?.remove();
     const small = el.querySelector('small') || el.appendChild(document.createElement('small'));
     small.textContent = '⏳ جارٍ التسجيل…';
     if (navigator.vibrate) navigator.vibrate(30);
     const ok = await act('event', { kind: k, note, bus_no: b });
-    if (ok) { toast(`✅ سُجّل: ${label}`); if (navigator.vibrate) navigator.vibrate([40, 60, 40]); }
+    if (ok) { toast(`✅ سُجّل: ${label}`); if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+      const nb = document.querySelector(`.ev[data-k="${k}"][data-b="${b}"]`); if (nb) { nb.classList.add('flash'); setTimeout(() => nb.classList.remove('flash'), 950); } }
     else { el.classList.remove('sending'); el.disabled = false; small.textContent = '⚠️ لم يُسجّل، حاول مرة أخرى'; }
   },
   evdel: (el, e) => { e.preventDefault(); act('event_delete', { id: +el.dataset.id }, 'حُذف'); },
@@ -1137,6 +1148,18 @@ const A = {
   ritem: el => { $('#ritem').value = el.dataset.v; $$('#ritems .chip').forEach(x => x.classList.toggle('on', x === el)); },
   report: () => { const item = $('#ritem').value.trim(); if (!item) return toast('اختر البند أو اكتبه', true); act('report', { item, qty: $('#rqty').value, note: $('#rnote').value }, 'أُرسل البلاغ'); },
   resolve: el => act('report_resolve', { id: +el.dataset.id }, 'تم التحديث'),
+  busadd: async () => { const n = buses().length + 1; if (await act('bus_add', {}, `أُضيف باص ${n}`)) { /* refreshed */ } },
+  busdel: async el => {
+    const b = +el.dataset.b, n = buses().length;
+    const st = S.staff.filter(x => x.bus_no === b).length, ev = S.events.filter(x => x.bus_no === b).length;
+    const msg = [`حذف باص ${b}؟`,
+      st ? `• طاقمه (${st}) ينتقل إلى «بدون باص» لتوزّعه من جديد.` : '',
+      ev ? `• تُحذف سجلات الطريق والردود والوجبات والعهدة الخاصة به.` : '• تُحذف ردوده وبياناته إن وجدت.',
+      b < n ? `• الباصات ${b + 1}–${n} تصبح ${b}–${n - 1}.` : ''].filter(Boolean).join('\n');
+    if (!confirm(msg)) return;
+    if (b < n && !confirm(`تأكيد: أرقام الباصات بعد ${b} ستتغيّر. متابعة؟`)) return;
+    await act('bus_delete', { bus: b }, `حُذف باص ${b}`);
+  },
   bstatsave: el => {
     const c = el.closest('[data-bstat]'), d = { bus_no: +el.dataset.b };
     $$('[data-bs]', c).forEach(x => d[x.dataset.bs] = x.value);
@@ -1228,15 +1251,20 @@ const A = {
   personedit: el => {
     const p = el.dataset.id ? S.people.find(x => x.id === +el.dataset.id) : { category: 'إداري باص', gender: 'm' };
     openModal(`<div class="row"><h2>${p.id ? 'تعديل' : 'إضافة'} في دليل الفريق</h2><span class="sp"></span><button class="btn s" data-act="closemodal">✕</button></div>
-      ${field('الاسم', 'pp_name', p.name)}${field('الجوال', 'pp_phone', ph(p.phone || ''), 'tel', 'dir="ltr" placeholder="05xxxxxxxx"')}
+      ${field('الاسم', 'pp_name', p.name)}${field('الجوال الأساسي', 'pp_phone', ph(p.phone || ''), 'tel', 'dir="ltr" placeholder="05xxxxxxxx"')}
+      <label class="f">أرقام أخرى</label><div id="pp_phones">${extraPhones(p).map(x => phoneRow(x)).join('')}</div>
+      <button type="button" class="btn s" data-act="addphone" style="margin-top:6px">➕ إضافة رقم آخر</button><datalist id="phlabels">${PHONE_LABELS.map(l => `<option>${l}</option>`).join('')}</datalist>
       <div class="row"><div class="sp"><label class="f">الفئة</label><select id="pp_cat">${[...new Set([...PEOPLE_CATS, p.category])].map(c => `<option ${p.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div style="width:120px"><label class="f">الجنس</label><select id="pp_g"><option value="m" ${p.gender !== 'f' ? 'selected' : ''}>رجل</option><option value="f" ${p.gender === 'f' ? 'selected' : ''}>امرأة</option></select></div></div>
       <label class="f">المهام الدائمة في الحملة (يمكن أكثر من مهمة)</label><textarea id="pp_tasks" placeholder="مثال: الصوتيات + البروجكترات">${esc(p.tasks || '')}</textarea>
       ${field('ملاحظات', 'pp_notes', p.notes)}
       <div class="actions"><button class="btn p" data-act="personsave" data-id="${p.id || ''}">حفظ</button>${p.id ? `<button class="btn r" data-act="persondel" data-id="${p.id}">إزالة من الدليل</button>` : ''}</div>`);
   },
+  addphone: () => { $('#pp_phones').insertAdjacentHTML('beforeend', phoneRow({})); const i = $$('#pp_phones .phrow input[data-xp]'); i[i.length - 1].focus(); },
+  delphone: el => el.closest('.phrow').remove(),
   personsave: async el => {
-    const d = { id: el.dataset.id || null, name: $('#pp_name').value.trim(), phone: $('#pp_phone').value, category: $('#pp_cat').value, gender: $('#pp_g').value, tasks: $('#pp_tasks').value.trim(), notes: $('#pp_notes').value.trim() };
+    const phones = $$('#pp_phones .phrow').map(r => ({ phone: $('[data-xp]', r).value.trim(), label: $('[data-xl]', r).value.trim() })).filter(x => x.phone);
+    const d = { id: el.dataset.id || null, phones, name: $('#pp_name').value.trim(), phone: $('#pp_phone').value, category: $('#pp_cat').value, gender: $('#pp_g').value, tasks: $('#pp_tasks').value.trim(), notes: $('#pp_notes').value.trim() };
     if (!d.name) return toast('اكتب الاسم', true);
     if (await act('people_save', d, 'حُفظ في الدليل')) closeModal();
   },
@@ -1378,13 +1406,18 @@ $('#nav').addEventListener('pointerup', e => {
 });
 $('#nav').addEventListener('click', e => e.preventDefault());
 // إحساس بالضغط على كل الأزرار
-document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-act],.btn,.chip,nav button'); if (b) { b.classList.add('pressing'); setTimeout(() => b.classList.remove('pressing'), 220); } }, { passive: true });
+document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-act],.btn,.chip,nav button'); if (b) { b.classList.add('pressing'); setTimeout(() => b.classList.remove('pressing'), b.classList.contains('ev') ? 480 : 220); } }, { passive: true });
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const fn = A[el.dataset.act];
-  if (fn) { if (el.tagName === 'A' && el.getAttribute('href') === '#') e.preventDefault(); fn(el, e); }
+  if (fn) {
+    if (el.tagName === 'A' && el.getAttribute('href') === '#') e.preventDefault();
+    const r = fn(el, e);
+    // زر ينتظر الخادم: يظهر عليه ⏳ حتى ينتهي، فلا يُضغط مرتين
+    if (r && typeof r.then === 'function' && el.tagName === 'BUTTON' && !el.classList.contains('ev')) { el.classList.add('busy'); r.finally(() => el.classList.remove('busy')); }
+  }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'lphone' || e.target.id === 'lpin')) doLogin(); });
 
