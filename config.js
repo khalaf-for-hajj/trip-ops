@@ -1,6 +1,6 @@
-// إعدادات الربط مع Supabase — انسخها من: Project Settings ← API
+// إعدادات الربط مع Supabase — مشروع khalaf-trip-ops
 window.CONFIG = {
-  SUPABASE_URL: 'https://YOUR-PROJECT.supabase.co',
-  SUPABASE_KEY: 'YOUR-PUBLISHABLE-OR-ANON-KEY',
+  SUPABASE_URL: 'https://qlxutnnffnkgmwqceyit.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_7V8y9N0OZ5FVXNexPQ0XXA_2o6nS_r0',
   POLL_SECONDS: 15
 };
